@@ -7,7 +7,6 @@ export interface SidebarCallbacks {
   onReconnectServer: (serverName: string) => Promise<void>;
   onInjectPrompt: () => void;
   onCopyPrompt: () => void;
-  onNewChat: () => Promise<void>;
   onUpdateSettings: (partial: Partial<ExtensionSettings>) => Promise<void>;
 }
 
@@ -242,12 +241,6 @@ const UI_STYLES = `
   letter-spacing: 0.01em;
 }
 
-.bridge-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .bridge-main {
   font-size: 13px;
   font-weight: 600;
@@ -583,25 +576,13 @@ export class Sidebar {
     this.modelBadge.className = 'meta-pill';
     this.modelBadge.hidden = true;
     bridgeTitle.append(bridgeLabel, this.modelBadge);
-    const bridgeRow = document.createElement('div');
-    bridgeRow.className = 'bridge-row';
-    const bridgeTextWrap = document.createElement('div');
     this.bridgeMain = document.createElement('div');
     this.bridgeMain.className = 'bridge-main';
     this.bridgeMain.textContent = '等待连接…';
     this.bridgeSub = document.createElement('div');
     this.bridgeSub.className = 'bridge-sub';
     this.bridgeSub.textContent = '连接后可自动响应反重力提问';
-    bridgeTextWrap.append(this.bridgeMain, this.bridgeSub);
-
-    const newChatBtn = document.createElement('button');
-    newChatBtn.className = 'btn small';
-    newChatBtn.textContent = '新对话';
-    newChatBtn.addEventListener('click', () => {
-      void this.callbacks.onNewChat();
-    });
-    bridgeRow.append(bridgeTextWrap, newChatBtn);
-    bridgeCard.append(bridgeTitle, bridgeRow);
+    bridgeCard.append(bridgeTitle, this.bridgeMain, this.bridgeSub);
     body.appendChild(bridgeCard);
 
     // Card 2: Automation mode + collapse + prompt quick actions.

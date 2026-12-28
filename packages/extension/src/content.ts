@@ -212,10 +212,6 @@ async function init(): Promise<void> {
         sidebar.showToast(`已复制 ${tools.length} 个工具的提示词`);
       });
     },
-    onNewChat: async () => {
-      const ok = await adapter.startNewChat();
-      sidebar.showToast(ok ? '已开启新对话' : '未找到新对话按钮');
-    },
     onUpdateSettings: async (partial) => {
       const prevCollapse = settings.collapseCodeBlocks;
       const prevMode = settings.automationMode;
