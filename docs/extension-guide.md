@@ -25,8 +25,16 @@ export interface SiteAdapter {
   startNewChat(): Promise<boolean>;
   getCurrentModel(): string | undefined;
   readVisibleModelOptions(): BridgeModelOption[];
-  listModels(): Promise<{ currentModel?: string; availableModels: BridgeModelOption[] }>;
+  readVisibleThinkingLevel(): string | undefined;
+  readVisibleThinkingOptions(): BridgeThinkingOption[];
+  listModels(): Promise<{
+    currentModel?: string;
+    availableModels: BridgeModelOption[];
+    currentThinkingLevel?: string;
+    availableThinkingLevels?: BridgeThinkingOption[];
+  }>;
   selectModel(target: string): Promise<ModelSelectResult>;
+  selectThinkingLevel(target: string): Promise<ThinkingSelectResult>;
 }
 ```
 
@@ -46,8 +54,9 @@ Gemini Web 改版时，只需集中检查 `gemini-adapter.ts` 顶部的 4 组选
 - 用户提问容器：`<section data-test-id="user-query">`（内含 `[data-testid="user-prompt-content"]`）
 - 模型切换按钮：`[data-test-id="bard-mode-menu-button"]`（`aria-label` 形如 `已选模型：Helium`）
 - 模型选项：`[data-test-id^="bard-mode-option-"]`（`role="menuitemradio"`，`aria-checked="true"|"false"`）
+- 思考等级级联子菜单：位于模型下拉菜单底部分割线下方（如 `思考等级 / 低 >`），展开后包含档位名与描述（如 `低 / 快速、高效`、`中 / 深度适中`、`高 / 超级详尽`）
 
-模型切换采用零硬编码设计：`getCurrentModel()` 实时读取当前模型，`listModels()` 与 `selectModel()` 在运行时抓取下拉菜单选项、描述与可用状态；匹配失败或目标不可用时自动降级使用当前模型并附带 `modelWarning`。
+模型与思考等级切换均采用零硬编码设计：`getCurrentModel()` 与 `readVisibleThinkingLevel()` 实时读取当前状态，`listModels()`、`selectModel()`、`selectThinkingLevel()` 在运行时探测下拉菜单及二级子菜单选项。思考等级匹配复用 `@gemini-mcp/shared` 的 `resolveThinkingLevelSelection()`：精确匹配失败时自动向下选择最接近的可用档位并附带 `thinkingWarning`（传 `max` 自动选择已启用的最高档且无降级提示）；目标模型无思考等级选项时保持默认继续提问。
 
 `getResponses()` 与 `isStreaming()` 已优先匹配上述新属性（并保留旧版 `model-response` / `message-content` 兼容兜底）。
 

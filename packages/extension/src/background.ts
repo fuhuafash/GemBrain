@@ -91,6 +91,12 @@ async function handleRequest(request: ExtensionRequest): Promise<ExtensionRespon
           hasDraft: request.hasDraft,
           ...(request.currentModel !== undefined ? { currentModel: request.currentModel } : {}),
           ...(request.availableModels !== undefined ? { availableModels: request.availableModels } : {}),
+          ...(request.currentThinkingLevel !== undefined
+            ? { currentThinkingLevel: request.currentThinkingLevel }
+            : {}),
+          ...(request.availableThinkingLevels !== undefined
+            ? { availableThinkingLevels: request.availableThinkingLevels }
+            : {}),
           timeoutMs: request.timeoutMs ?? 20000,
         },
         timeoutMs: BRIDGE_POLL_TIMEOUT_MS,

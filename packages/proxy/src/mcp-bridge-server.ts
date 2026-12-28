@@ -9,6 +9,7 @@ export interface BridgeToolBackend {
     prompt: string;
     newChat?: boolean;
     model?: string;
+    thinkingLevel?: string;
     timeoutMs?: number;
   }): Promise<BridgeJobResult>;
   newChat(timeoutMs?: number): Promise<BridgeJobResult>;
@@ -18,14 +19,14 @@ export const BRIDGE_TOOLS = [
   {
     name: 'gemini_web_status',
     description:
-      'Check whether a Gemini Web browser tab (gemini.google.com) is currently connected and report currentModel and availableModels.',
+      'Check whether a Gemini Web browser tab (gemini.google.com) is currently connected and report currentModel, availableModels, currentThinkingLevel, and availableThinkingLevels.',
     inputSchema: {
       type: 'object',
       properties: {
         refreshModels: {
           type: 'boolean',
           description:
-            'If true, inspect the live Gemini Web model menu to refresh availableModels before returning status.',
+            'If true, inspect the live Gemini Web model menu (and thinking level submenu) to refresh availableModels and availableThinkingLevels before returning status.',
           default: false,
         },
       },
@@ -51,6 +52,11 @@ export const BRIDGE_TOOLS = [
           type: 'string',
           description:
             'Optional model name, keyword, or option id from gemini_web_status.availableModels. Omit to use the currently selected model. Falls back to the current model if unavailable.',
+        },
+        thinkingLevel: {
+          type: 'string',
+          description:
+            'Optional thinking level: "low", "medium", "high", "xhigh", "max" (highest enabled tier), or an exact option name/id from gemini_web_status.availableThinkingLevels. Automatically falls back to the closest lower enabled tier if unavailable.',
         },
         timeoutSec: {
           type: 'number',
@@ -96,12 +102,17 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
       const newChat = Boolean(args.newChat);
       const model =
         typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined;
+      const thinkingLevel =
+        typeof args.thinkingLevel === 'string' && args.thinkingLevel.trim()
+          ? args.thinkingLevel.trim()
+          : undefined;
       const timeoutSec =
         typeof args.timeoutSec === 'number' && args.timeoutSec > 0 ? args.timeoutSec : 180;
       const result = await backend.ask({
         prompt,
         newChat,
         ...(model ? { model } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
         timeoutMs: Math.min(timeoutSec, 600) * 1000,
       });
 
@@ -112,11 +123,18 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
         };
       }
       const reply = result.reply ?? '';
+      const notices: string[] = [];
+      if (result.modelWarning) {
+        notices.push(`[GemBridge] ${result.modelWarning}`);
+      }
+      if (result.thinkingWarning) {
+        notices.push(`[GemBridge] 思考等级提示：${result.thinkingWarning}`);
+      }
       return {
         content: [
           {
             type: 'text',
-            text: result.modelWarning ? `[GemBridge] ${result.modelWarning}\n\n${reply}` : reply,
+            text: notices.length > 0 ? `${notices.join('\n')}\n\n${reply}` : reply,
           },
         ],
       };

@@ -3,6 +3,7 @@ import type {
   BridgeJobResult,
   BridgeModelOption,
   BridgeStatus,
+  BridgeThinkingOption,
   ServerStatus,
   ToolCallRequest,
 } from './types.js';
@@ -56,6 +57,8 @@ export type ExtensionRequest =
       hasDraft: boolean;
       currentModel?: string;
       availableModels?: BridgeModelOption[];
+      currentThinkingLevel?: string;
+      availableThinkingLevels?: BridgeThinkingOption[];
       timeoutMs?: number;
     }
   | { type: 'BRIDGE_PROGRESS'; jobId: string; phase: string }

@@ -58,8 +58,8 @@ npm install && npm run build
 
 | 工具 | 参数 | 说明 |
 | :--- | :--- | :--- |
-| `gemini_web_status` | 无 | 检查 Gemini 网页标签页是否在线 |
-| `gemini_web_ask` | `prompt` / `newChat?` / `timeoutSec?` | 向 Gemini 网页版提问并返回 Markdown 回复 |
+| `gemini_web_status` | `refreshModels?` | 检查 Gemini 网页标签页是否在线，并返回当前模型与思考等级选项 |
+| `gemini_web_ask` | `prompt` / `newChat?` / `model?` / `thinkingLevel?` / `timeoutSec?` | 向 Gemini 网页版提问并返回 Markdown 回复（支持模型与思考强度同步） |
 | `gemini_web_new_chat` | 无 | 在 Gemini 网页版开启新对话 |
 
 - **主动触发**：≥ 3 个文件的架构/重构规划、连续修复 2 次未果或根因不明、高危改动复核、多方案或长需求权衡。

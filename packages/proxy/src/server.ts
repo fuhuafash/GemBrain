@@ -297,6 +297,8 @@ export function createProxyServer(
             hasDraft?: boolean;
             currentModel?: string;
             availableModels?: unknown;
+            currentThinkingLevel?: string;
+            availableThinkingLevels?: unknown;
             timeoutMs?: number;
           }>(req);
           const tabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : 'default';
@@ -304,6 +306,11 @@ export function createProxyServer(
           const currentModel =
             typeof body.currentModel === 'string' && body.currentModel.trim()
               ? body.currentModel.trim()
+              : undefined;
+          const availableThinkingLevels = sanitizeModelOptions(body.availableThinkingLevels);
+          const currentThinkingLevel =
+            typeof body.currentThinkingLevel === 'string'
+              ? body.currentThinkingLevel.trim()
               : undefined;
           const ac = new AbortController();
           const onClose = () => {
@@ -322,6 +329,8 @@ export function createProxyServer(
                 hasDraft: Boolean(body.hasDraft),
                 ...(currentModel ? { currentModel } : {}),
                 ...(availableModels !== undefined ? { availableModels } : {}),
+                ...(currentThinkingLevel !== undefined ? { currentThinkingLevel } : {}),
+                ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
               },
               typeof body.timeoutMs === 'number' ? body.timeoutMs : 20000,
               ac.signal,
@@ -358,12 +367,14 @@ export function createProxyServer(
             prompt?: string;
             newChat?: boolean;
             model?: string;
+            thinkingLevel?: string;
             timeoutMs?: number;
           }>(req);
           const result = await bridge.enqueueAsk({
             prompt: typeof body.prompt === 'string' ? body.prompt : '',
             newChat: Boolean(body.newChat),
             model: typeof body.model === 'string' ? body.model : undefined,
+            thinkingLevel: typeof body.thinkingLevel === 'string' ? body.thinkingLevel : undefined,
             timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
           });
           sendJson(res, 200, result);

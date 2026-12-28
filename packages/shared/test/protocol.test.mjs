@@ -8,6 +8,8 @@ import {
   truncateText,
   formatToolResult,
   formatBatchToolResults,
+  classifyThinkingOptionRank,
+  resolveThinkingLevelSelection,
 } from '../dist/index.js';
 
 test('parseToolCalls parses single mcp-call block with server__tool syntax', () => {
@@ -149,4 +151,96 @@ test('truncateText and formatToolResult preserve head/tail and neutralize inner 
   assert.match(batch, /results \(2\)/);
   assert.match(batch, /status: error/);
   assert.match(batch, /boom/);
+});
+
+test('resolveThinkingLevelSelection matches tiers, downgrades cleanly, and supports max', () => {
+  const webOptions = [
+    { id: 't-low', name: '低', description: '快速、高效', selected: true, disabled: false },
+    { id: 't-med', name: '中', description: '深度适中', selected: false, disabled: false },
+    { id: 't-high', name: '高', description: '超级详尽', selected: false, disabled: false },
+  ];
+
+  // Exact Chinese/English and id matches.
+  const lowRes = resolveThinkingLevelSelection('low', webOptions);
+  assert.equal(lowRes.matched?.name, '低');
+  assert.equal(lowRes.exact, true);
+  assert.equal(lowRes.downgraded, false);
+
+  const medRes = resolveThinkingLevelSelection('medium', webOptions);
+  assert.equal(medRes.matched?.name, '中');
+  assert.equal(medRes.exact, true);
+
+  const highRes = resolveThinkingLevelSelection('High', webOptions);
+  assert.equal(highRes.matched?.name, '高');
+  assert.equal(highRes.exact, true);
+
+  const byId = resolveThinkingLevelSelection('t-med', webOptions);
+  assert.equal(byId.matched?.name, '中');
+  assert.equal(byId.exact, true);
+
+  // xhigh downgrades to closest lower enabled tier (高).
+  const xhighDowngrade = resolveThinkingLevelSelection('xhigh', webOptions);
+  assert.equal(xhighDowngrade.matched?.name, '高');
+  assert.equal(xhighDowngrade.exact, false);
+  assert.equal(xhighDowngrade.downgraded, true);
+  assert.ok(xhighDowngrade.reason);
+
+  // max picks highest enabled tier with no warning/downgrade.
+  const maxRes = resolveThinkingLevelSelection('max', webOptions);
+  assert.equal(maxRes.matched?.name, '高');
+  assert.equal(maxRes.exact, true);
+  assert.equal(maxRes.downgraded, false);
+
+  // minimal falls back to closest available higher tier (低).
+  const minRes = resolveThinkingLevelSelection('minimal', webOptions);
+  assert.equal(minRes.matched?.name, '低');
+  assert.equal(minRes.exact, false);
+  assert.equal(minRes.downgraded, false);
+
+  // 极高 must classify as rank 4 (NOT rank 3 / 高).
+  assert.equal(classifyThinkingOptionRank({ name: '极高' }), 4);
+  assert.equal(classifyThinkingOptionRank({ name: '中', description: '深度适中' }), 2);
+  assert.equal(classifyThinkingOptionRank({ name: '高', description: '超级详尽' }), 3);
+  const withXhigh = [...webOptions, { name: '极高', description: '最大推理', disabled: false }];
+  const xhighExact = resolveThinkingLevelSelection('xhigh', withXhigh);
+  assert.equal(xhighExact.matched?.name, '极高');
+  assert.equal(xhighExact.exact, true);
+  assert.equal(xhighExact.downgraded, false);
+
+  const maxWithXhigh = resolveThinkingLevelSelection('max', withXhigh);
+  assert.equal(maxWithXhigh.matched?.name, '极高');
+  assert.equal(maxWithXhigh.exact, true);
+
+  // Disabled options are skipped for both downgrade and max.
+  const lockedTop = [
+    { name: '低', description: '快速、高效', disabled: false },
+    { name: '中', description: '深度适中', disabled: false },
+    { name: '高', description: '超级详尽', disabled: true },
+    { name: '极高', description: '最大推理', disabled: true },
+  ];
+  const highLocked = resolveThinkingLevelSelection('high', lockedTop);
+  assert.equal(highLocked.matched?.name, '中');
+  assert.equal(highLocked.exact, false);
+  assert.equal(highLocked.downgraded, true);
+
+  const maxLocked = resolveThinkingLevelSelection('max', lockedTop);
+  assert.equal(maxLocked.matched?.name, '中');
+  assert.equal(maxLocked.exact, true);
+  assert.equal(maxLocked.downgraded, false);
+
+  // Positional fallback for unrecognized localized labels.
+  const unknownLabels = [
+    { name: 'A', disabled: false },
+    { name: 'B', disabled: false },
+    { name: 'C', disabled: false },
+  ];
+  assert.equal(resolveThinkingLevelSelection('max', unknownLabels).matched?.name, 'C');
+  assert.equal(resolveThinkingLevelSelection('low', unknownLabels).matched?.name, 'A');
+
+  // Empty or all-disabled options return null.
+  assert.equal(resolveThinkingLevelSelection('high', []).matched, null);
+  assert.equal(
+    resolveThinkingLevelSelection('high', [{ name: '高', disabled: true }]).matched,
+    null,
+  );
 });

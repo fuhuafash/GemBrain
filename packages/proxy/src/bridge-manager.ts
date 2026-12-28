@@ -76,6 +76,12 @@ export class BridgeManager extends EventEmitter {
       busy: Boolean(current),
       ...(latestTab?.currentModel ? { currentModel: latestTab.currentModel } : {}),
       ...(latestTab?.availableModels ? { availableModels: latestTab.availableModels } : {}),
+      ...(latestTab?.currentThinkingLevel
+        ? { currentThinkingLevel: latestTab.currentThinkingLevel }
+        : {}),
+      ...(latestTab?.availableThinkingLevels
+        ? { availableThinkingLevels: latestTab.availableThinkingLevels }
+        : {}),
       currentJobId: current?.job.id,
       currentPhase: current?.phase,
       lastJobSummary: this.lastJobSummary,
@@ -89,19 +95,42 @@ export class BridgeManager extends EventEmitter {
       info.currentModel !== undefined && info.currentModel.trim()
         ? info.currentModel.trim()
         : prev?.currentModel;
+    const modelChanged = Boolean(
+      prev?.currentModel && currentModel && prev.currentModel !== currentModel,
+    );
     const availableModels =
       info.availableModels !== undefined ? info.availableModels : prev?.availableModels;
+
+    let currentThinkingLevel: string | undefined;
+    if (info.currentThinkingLevel !== undefined) {
+      currentThinkingLevel = info.currentThinkingLevel.trim() || undefined;
+    } else if (!modelChanged) {
+      currentThinkingLevel = prev?.currentThinkingLevel;
+    }
+
+    let availableThinkingLevels: BridgeTabInfo['availableThinkingLevels'];
+    if (info.availableThinkingLevels !== undefined) {
+      availableThinkingLevels = info.availableThinkingLevels;
+    } else if (!modelChanged) {
+      availableThinkingLevels = prev?.availableThinkingLevels;
+    }
+
     this.tabs.set(info.tabId, {
       ...info,
       ...(currentModel ? { currentModel } : {}),
       ...(availableModels !== undefined ? { availableModels } : {}),
+      ...(currentThinkingLevel ? { currentThinkingLevel } : {}),
+      ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
       lastSeenAt: Date.now(),
     });
     if (
       !wasConnected ||
       prev?.currentModel !== currentModel ||
+      prev?.currentThinkingLevel !== currentThinkingLevel ||
       (info.availableModels !== undefined &&
-        JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels))
+        JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels)) ||
+      ((info.availableThinkingLevels !== undefined || modelChanged) &&
+        JSON.stringify(prev?.availableThinkingLevels) !== JSON.stringify(availableThinkingLevels))
     ) {
       this.emitChange();
     }
@@ -243,6 +272,7 @@ export class BridgeManager extends EventEmitter {
     prompt: string;
     newChat?: boolean;
     model?: string;
+    thinkingLevel?: string;
     timeoutMs?: number;
   }): Promise<BridgeJobResult> {
     const prompt = options.prompt.trim();
@@ -254,12 +284,14 @@ export class BridgeManager extends EventEmitter {
       });
     }
     const model = options.model?.trim() || undefined;
+    const thinkingLevel = options.thinkingLevel?.trim() || undefined;
     const job: BridgeJob = {
       id: `job_${randomUUID().slice(0, 8)}`,
       type: 'ask',
       prompt,
       newChat: Boolean(options.newChat),
       ...(model ? { model } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       timeoutMs: Math.max(5000, options.timeoutMs ?? DEFAULT_ASK_TIMEOUT_MS),
       createdAt: Date.now(),
     };
@@ -314,6 +346,17 @@ export class BridgeManager extends EventEmitter {
         if (Array.isArray(rawResult.availableModels)) {
           tab.availableModels = rawResult.availableModels;
         }
+        if (typeof rawResult.currentThinkingLevel === 'string') {
+          const trimmedLevel = rawResult.currentThinkingLevel.trim();
+          if (trimmedLevel) {
+            tab.currentThinkingLevel = trimmedLevel;
+          } else {
+            delete tab.currentThinkingLevel;
+          }
+        }
+        if (Array.isArray(rawResult.availableThinkingLevels)) {
+          tab.availableThinkingLevels = rawResult.availableThinkingLevels;
+        }
       }
     }
 
@@ -333,6 +376,16 @@ export class BridgeManager extends EventEmitter {
         : {}),
       ...(typeof rawResult.modelWarning === 'string' && rawResult.modelWarning.trim()
         ? { modelWarning: rawResult.modelWarning.trim() }
+        : {}),
+      ...(typeof rawResult.currentThinkingLevel === 'string' &&
+      rawResult.currentThinkingLevel.trim()
+        ? { currentThinkingLevel: rawResult.currentThinkingLevel.trim() }
+        : {}),
+      ...(Array.isArray(rawResult.availableThinkingLevels)
+        ? { availableThinkingLevels: rawResult.availableThinkingLevels }
+        : {}),
+      ...(typeof rawResult.thinkingWarning === 'string' && rawResult.thinkingWarning.trim()
+        ? { thinkingWarning: rawResult.thinkingWarning.trim() }
         : {}),
       durationMs,
     };

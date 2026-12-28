@@ -80,6 +80,14 @@ export interface BridgeModelOption {
   disabled?: boolean;
 }
 
+export interface BridgeThinkingOption {
+  id?: string;
+  name: string;
+  description?: string;
+  selected?: boolean;
+  disabled?: boolean;
+}
+
 export interface BridgeTabInfo {
   tabId: string;
   url: string;
@@ -88,6 +96,8 @@ export interface BridgeTabInfo {
   hasDraft: boolean;
   currentModel?: string;
   availableModels?: BridgeModelOption[];
+  currentThinkingLevel?: string;
+  availableThinkingLevels?: BridgeThinkingOption[];
   lastSeenAt: number;
 }
 
@@ -99,6 +109,7 @@ export interface BridgeJob {
   prompt?: string;
   newChat?: boolean;
   model?: string;
+  thinkingLevel?: string;
   timeoutMs: number;
   createdAt: number;
 }
@@ -110,6 +121,9 @@ export interface BridgeJobResult {
   currentModel?: string;
   availableModels?: BridgeModelOption[];
   modelWarning?: string;
+  currentThinkingLevel?: string;
+  availableThinkingLevels?: BridgeThinkingOption[];
+  thinkingWarning?: string;
   durationMs: number;
 }
 
@@ -126,6 +140,8 @@ export interface BridgeStatus {
   busy: boolean;
   currentModel?: string;
   availableModels?: BridgeModelOption[];
+  currentThinkingLevel?: string;
+  availableThinkingLevels?: BridgeThinkingOption[];
   currentJobId?: string;
   currentPhase?: string;
   lastJobSummary?: BridgeLastJobSummary;

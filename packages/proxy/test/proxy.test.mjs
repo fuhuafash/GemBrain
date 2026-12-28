@@ -231,6 +231,11 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
       { id: 'bard-mode-option-h', name: 'Helium', description: '日常帮助', selected: true, disabled: false },
       { id: 'bard-mode-option-n', name: 'Neon', description: '更深入的分析', selected: false, disabled: false },
     ];
+    const initialThinkingLevels = [
+      { name: '低', description: '快速、高效', selected: true, disabled: false },
+      { name: '中', description: '深度适中', selected: false, disabled: false },
+      { name: '高', description: '超级详尽', selected: false, disabled: false },
+    ];
 
     // Job 1: list_models triggered by gemini_web_status({ refreshModels: true })
     const res1 = await fetch(`${baseUrl}/api/bridge/poll`, {
@@ -257,11 +262,13 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
         ok: true,
         currentModel: 'Helium',
         availableModels: initialModels,
+        currentThinkingLevel: '低',
+        availableThinkingLevels: initialThinkingLevels,
         durationMs: 120,
       }),
     });
 
-    // Job 2: ask with model switch to Neon
+    // Job 2: ask with model switch to Neon and thinkingLevel xhigh
     const res2 = await fetch(`${baseUrl}/api/bridge/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -280,6 +287,7 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
     assert.equal(job2.type, 'ask');
     assert.equal(job2.prompt, 'Review this design');
     assert.equal(job2.model, 'Neon');
+    assert.equal(job2.thinkingLevel, 'xhigh');
 
     await fetch(`${baseUrl}/api/bridge/jobs/${job2.id}/progress`, {
       method: 'POST',
@@ -295,6 +303,8 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
         reply: '## Looks great\n\nAll clean.',
         currentModel: 'Neon',
         modelWarning: 'test fallback notice',
+        currentThinkingLevel: '高',
+        thinkingWarning: '请求思考等级「xhigh」不可用，已自动降级为「高」继续提问',
         durationMs: 420,
       }),
     });
@@ -320,13 +330,22 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
     assert.equal(parsedStatus.currentModel, 'Helium');
     assert.equal(parsedStatus.availableModels.length, 2);
     assert.equal(parsedStatus.availableModels[1].name, 'Neon');
+    assert.equal(parsedStatus.currentThinkingLevel, '低');
+    assert.equal(parsedStatus.availableThinkingLevels.length, 3);
+    assert.equal(parsedStatus.availableThinkingLevels[2].name, '高');
 
     const askCall = await agyClient.callTool({
       name: 'gemini_web_ask',
-      arguments: { prompt: 'Review this design', model: 'Neon', timeoutSec: 15 },
+      arguments: {
+        prompt: 'Review this design',
+        model: 'Neon',
+        thinkingLevel: 'xhigh',
+        timeoutSec: 15,
+      },
     });
     assert.equal(askCall.isError, undefined);
     assert.match(askCall.content[0].text, /\[GemBridge\] test fallback notice/);
+    assert.match(askCall.content[0].text, /\[GemBridge\] 思考等级提示：请求思考等级「xhigh」不可用/);
     assert.match(askCall.content[0].text, /Looks great/);
 
     await pollPromise;
@@ -334,6 +353,7 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
     const afterStatusCall = await agyClient.callTool({ name: 'gemini_web_status', arguments: {} });
     const afterStatus = JSON.parse(afterStatusCall.content[0].text);
     assert.equal(afterStatus.currentModel, 'Neon');
+    assert.equal(afterStatus.currentThinkingLevel, '高');
   } finally {
     await agyClient.close().catch(() => {});
     bridge.close();

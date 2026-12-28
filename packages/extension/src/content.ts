@@ -6,6 +6,7 @@ import {
   type BridgeJob,
   type BridgeJobResult,
   type BridgeModelOption,
+  type BridgeThinkingOption,
   type ExtensionRequest,
   type ExtensionResponse,
   type ParsedToolCall,
@@ -81,7 +82,20 @@ async function init(): Promise<void> {
   let settings: ExtensionSettings = await getSettings();
   let latestStatus: StatusResponse | null = null;
   let cachedModels: BridgeModelOption[] | undefined;
+  let cachedThinkingLevel: string | undefined;
+  let cachedThinkingLevels: BridgeThinkingOption[] | undefined;
+  let lastObservedModel: string | undefined;
   let contextInvalidated = false;
+
+  const syncObservedModel = (model?: string): void => {
+    const normalized = model?.trim();
+    if (!normalized) return;
+    if (lastObservedModel && normalized !== lastObservedModel) {
+      cachedThinkingLevel = undefined;
+      cachedThinkingLevels = undefined;
+    }
+    lastObservedModel = normalized;
+  };
   let statusPollTimer: number | null = null;
   let scanTimer: number | null = null;
   let stabilityTimer: number | null = null;
@@ -96,9 +110,14 @@ async function init(): Promise<void> {
       if (!(target instanceof Element)) return;
       if (!target.closest(MODEL_MENU_BUTTON_SELECTOR)) return;
       window.setTimeout(() => {
+        syncObservedModel(adapter.getCurrentModel());
         const opts = adapter.readVisibleModelOptions();
         if (opts.length > 0) {
           cachedModels = opts;
+        }
+        const level = adapter.readVisibleThinkingLevel();
+        if (level) {
+          cachedThinkingLevel = level;
         }
       }, 350);
     },
@@ -632,13 +651,26 @@ async function init(): Promise<void> {
 
       if (job.type === 'list_models') {
         const listed = await adapter.listModels();
+        syncObservedModel(listed.currentModel);
         if (listed.availableModels.length > 0) {
           cachedModels = listed.availableModels;
+        }
+        cachedThinkingLevel = listed.currentThinkingLevel;
+        if (listed.availableThinkingLevels !== undefined) {
+          cachedThinkingLevels = listed.availableThinkingLevels;
+        } else {
+          cachedThinkingLevels = undefined;
         }
         return {
           ok: true,
           currentModel: listed.currentModel,
           availableModels: listed.availableModels,
+          ...(listed.currentThinkingLevel !== undefined
+            ? { currentThinkingLevel: listed.currentThinkingLevel }
+            : { currentThinkingLevel: '' }),
+          ...(listed.availableThinkingLevels !== undefined
+            ? { availableThinkingLevels: listed.availableThinkingLevels }
+            : { availableThinkingLevels: [] }),
           durationMs: Date.now() - startedAt,
         };
       }
@@ -673,12 +705,40 @@ async function init(): Promise<void> {
         if (selectRes.availableModels && selectRes.availableModels.length > 0) {
           cachedModels = selectRes.availableModels;
         }
+        if (selectRes.switched) {
+          cachedThinkingLevel = undefined;
+          cachedThinkingLevels = undefined;
+          if (selectRes.currentModel) {
+            lastObservedModel = selectRes.currentModel;
+          }
+          await sleep(220);
+        } else {
+          syncObservedModel(selectRes.currentModel || adapter.getCurrentModel());
+        }
         if (!selectRes.ok) {
           const fallbackName = selectRes.currentModel || adapter.getCurrentModel() || '当前模型';
           const availableNames = selectRes.availableModels?.map((m) => m.name).join('、');
           const reason = selectRes.reason || '切换失败';
           modelWarning = `请求模型「${job.model.trim()}」未能切换（${reason}），已改用「${fallbackName}」继续提问${availableNames ? `。可选模型：${availableNames}` : ''}`;
         }
+      }
+
+      let thinkingWarning: string | undefined;
+      if (job.thinkingLevel?.trim()) {
+        await reportProgress(job.id, '正在调整思考等级…');
+        const thinkingRes = await adapter.selectThinkingLevel(job.thinkingLevel);
+        if (!thinkingRes.supported) {
+          cachedThinkingLevel = undefined;
+          cachedThinkingLevels = [];
+        } else {
+          if (thinkingRes.currentThinkingLevel) {
+            cachedThinkingLevel = thinkingRes.currentThinkingLevel;
+          }
+          if (thinkingRes.availableThinkingLevels !== undefined) {
+            cachedThinkingLevels = thinkingRes.availableThinkingLevels;
+          }
+        }
+        thinkingWarning = thinkingRes.warning;
       }
 
       const beforeResponses = adapter.getResponses();
@@ -723,12 +783,20 @@ async function init(): Promise<void> {
       }
 
       const finalCurrentModel = adapter.getCurrentModel();
+      syncObservedModel(finalCurrentModel);
       return {
         ok: true,
         reply,
         ...(finalCurrentModel ? { currentModel: finalCurrentModel } : {}),
         ...(cachedModels !== undefined ? { availableModels: cachedModels } : {}),
         ...(modelWarning ? { modelWarning } : {}),
+        ...(cachedThinkingLevel !== undefined
+          ? { currentThinkingLevel: cachedThinkingLevel }
+          : { currentThinkingLevel: '' }),
+        ...(cachedThinkingLevels !== undefined
+          ? { availableThinkingLevels: cachedThinkingLevels }
+          : {}),
+        ...(thinkingWarning ? { thinkingWarning } : {}),
         durationMs: Date.now() - startedAt,
       };
     } catch (err) {
@@ -750,6 +818,8 @@ async function init(): Promise<void> {
 
     while (!contextInvalidated && isExtensionContextValid()) {
       try {
+        const currentModel = adapter.getCurrentModel();
+        syncObservedModel(currentModel);
         const res = await requestProxy<{ job: BridgeJob | null }>({
           type: 'BRIDGE_POLL',
           tabId,
@@ -757,8 +827,12 @@ async function init(): Promise<void> {
           title: document.title,
           streaming: adapter.isStreaming(),
           hasDraft: adapter.getDraftText().length > 0,
-          currentModel: adapter.getCurrentModel(),
+          currentModel,
           ...(cachedModels !== undefined ? { availableModels: cachedModels } : {}),
+          ...(cachedThinkingLevel !== undefined ? { currentThinkingLevel: cachedThinkingLevel } : {}),
+          ...(cachedThinkingLevels !== undefined
+            ? { availableThinkingLevels: cachedThinkingLevels }
+            : {}),
           timeoutMs: 20000,
         });
 

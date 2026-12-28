@@ -1137,8 +1137,11 @@ export class Sidebar {
     const online = this.currentStatus !== null && this.currentError === null;
     const bridge: BridgeStatus | undefined = this.currentStatus?.bridge;
     const currentModel = online ? bridge?.currentModel?.trim() : '';
+    const currentThinkingLevel = online ? bridge?.currentThinkingLevel?.trim() : '';
     if (currentModel) {
-      this.modelBadge.textContent = currentModel;
+      this.modelBadge.textContent = currentThinkingLevel
+        ? `${currentModel} (${currentThinkingLevel})`
+        : currentModel;
       this.modelBadge.classList.add('visible');
     } else {
       this.modelBadge.classList.remove('visible');

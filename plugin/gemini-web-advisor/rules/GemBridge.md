@@ -14,13 +14,20 @@ You have access to the local `gemini-web` MCP bridge (`gemini_web_status`, `gemi
   - **User did not explicitly ask to use Gemini Web**: continue local work.
   - **User explicitly asked to use Gemini Web**: wait for the current job to finish.
 
-### 1.2 Model matching
+### 1.2 Model and thinking level matching
 
-1. If `availableModels` is missing, call `gemini_web_status` once with `refreshModels: true`.
+1. If `availableModels` is missing (or thinking level options are needed and `availableThinkingLevels` is missing), call `gemini_web_status` once with `refreshModels: true`.
 2. Choose the target model: the Gemini Web model named by the user; otherwise the current Antigravity model; in **Orchestrator** mode, the **planner** model.
 3. Pass a matching `name` or `id` from `availableModels` as `model` to `gemini_web_ask`. A model keyword from the Antigravity name is enough when it uniquely identifies one available model.
-4. If there is no unique match, or the target is unavailable: do not pick another Gemini Web model yourself. List `availableModels`, ask the user which model to use, and wait for the answer before calling `gemini_web_ask`.
-5. If `gemini_web_ask` returns a `[GemBridge]` model-switch warning: ask the user which model to use, then retry only after they choose.
+4. If there is no unique model match, or the target model is unavailable: do not pick another Gemini Web model yourself. List `availableModels`, ask the user which model to use, and wait for the answer before calling `gemini_web_ask`.
+5. Choose `thinkingLevel` for `gemini_web_ask`:
+   - If the user explicitly named a thinking level for Gemini Web, pass that level.
+   - Otherwise, if the current Antigravity model has a known thinking level (`low`, `medium`, `high`, `xhigh`), pass it.
+   - In **Orchestrator** mode, or whenever the current Antigravity thinking level cannot be determined, pass `thinkingLevel: "max"` to select the highest enabled tier on Gemini Web.
+   - Do not stop or ask the user when the exact thinking level is unavailable on Gemini Web; the bridge automatically falls back to the closest lower enabled tier (or keeps the model default if unsupported).
+6. Handling `[GemBridge]` notices in `gemini_web_ask` replies:
+   - **Model-switch warning**: ask the user which model to use, then retry only after they choose.
+   - **Thinking-level notice** (`[GemBridge] 思考等级提示：...`): informational only; accept Gemini's reply and do not stop or retry.
 
 ### 1.3 Ask failures
 

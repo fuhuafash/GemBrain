@@ -90,11 +90,11 @@ sequenceDiagram
 | `POST` | `/api/bridge/poll` | 可选 Bearer | 浏览器长轮询领任务；绑定 `AbortSignal` 到 `res.once('close')`，同 `tabId` 自动去重 |
 | `POST` | `/api/bridge/jobs/:id/progress` | 可选 Bearer | 上报执行阶段并刷新对应标签页保活时间 |
 | `POST` | `/api/bridge/jobs/:id/complete` | 可选 Bearer | 提交任务结果，解除等待中的 `/api/bridge/ask` |
-| `POST` | `/api/bridge/ask` | 可选 Bearer | 入队提问任务（支持可选 `model` 动态切换模型），无在线标签页时立即返回失败 |
-| `POST` | `/api/bridge/models` | 可选 Bearer | 入队 `list_models` 任务，实时读取网页端当前可用模型列表与描述 |
+| `POST` | `/api/bridge/ask` | 可选 Bearer | 入队提问任务（支持可选 `model`、`thinkingLevel` 动态切换模型与思考等级），无在线标签页时立即返回失败 |
+| `POST` | `/api/bridge/models` | 可选 Bearer | 入队 `list_models` 任务，实时读取网页端当前可用模型列表与思考等级选项 |
 | `POST` | `/api/bridge/new-chat` | 可选 Bearer | 入队新建对话任务 |
 
-向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel` 与 `availableModels`）、`gemini_web_ask`（支持可选 `model`，失败时降级当前模型并附带提示）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
+向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel` 与 `availableThinkingLevels`）、`gemini_web_ask`（支持可选 `model` 与 `thinkingLevel`，模型失败时降级当前模型并附带告警，思考等级不可用时自动就近降级并附带提示，传 `max` 选最高可用档）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
 
 ## 4. 配置自动同步与防自递归
 

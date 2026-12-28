@@ -139,6 +139,7 @@ const server = createMcpServerFromBackend({
           prompt: opts.prompt,
           newChat: opts.newChat,
           ...(opts.model ? { model: opts.model } : {}),
+          ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}),
           timeoutMs,
         },
         timeoutMs: timeoutMs + 15000,
