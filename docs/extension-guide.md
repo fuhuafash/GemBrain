@@ -88,7 +88,7 @@ Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面
 
 ### 3.2 桥接回复隔离（防示例 JSON 误执行）
 
-反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。因此 `bridge-worker.ts` 在 `waitForGeminiReply()` 识别到新回复时以及任务结束的 `finally` 块中（释放 `bridgeJobActive` 之前），都会调用 `mcp-scanner.ts` 的 `protectResponse(el)`，**无条件**将其加入 `historicalResponses` 和 `autoExecutedResponses`，且任务进行期间 `McpScanner` 跳过自动批量执行。
+反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。因此 `bridge-worker.ts` 在 `waitForGeminiReply()` 识别到新回复时以及任务结束的 `finally` 块中（释放 `bridgeJobActive` 之前），都会调用 `mcp-scanner.ts` 的 `protectResponse(el)`，**无条件**将其加入 `historicalResponses`、`autoExecutedResponses` 与 `bridgeResponses`；`McpScanner` 对桥接回复跳过折叠与卡片挂载（并兜底还原已被折叠的块），确保示例 `mcp-call` 既不会误执行，也不会因 `display: none` 在 `extractResponseMarkdown()` 提取正文时丢失。
 
 ### 3.3 草稿防覆盖与 `newChat` 失败保护
 

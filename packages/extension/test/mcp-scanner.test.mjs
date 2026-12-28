@@ -9,22 +9,36 @@ import { h } from './mock-dom.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const entryPath = path.resolve(__dirname, '../src/mcp-scanner.ts');
+const markdownEntryPath = path.resolve(__dirname, '../src/response-markdown.ts');
 
 let tempDir;
 let mod;
+let markdownMod;
 
 before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-scanner-test-'));
   const outfile = path.join(tempDir, 'mcp-scanner.mjs');
-  await esbuild.build({
-    entryPoints: [entryPath],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    target: ['node22'],
-    outfile,
-  });
+  const markdownOutfile = path.join(tempDir, 'response-markdown.mjs');
+  await Promise.all([
+    esbuild.build({
+      entryPoints: [entryPath],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      target: ['node22'],
+      outfile,
+    }),
+    esbuild.build({
+      entryPoints: [markdownEntryPath],
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      target: ['node22'],
+      outfile: markdownOutfile,
+    }),
+  ]);
   mod = await import(pathToFileURL(outfile).href);
+  markdownMod = await import(pathToFileURL(markdownOutfile).href);
 });
 
 after(() => {
@@ -215,7 +229,7 @@ function makeMcpResponse(toolName = 'fs__read') {
   return responseEl;
 }
 
-test('protectResponse prevents auto-execution even in auto mode right after a user submit', async () => {
+test('protectResponse skips collapsing and ToolCard mounting so bridge replies never execute or hide mcp-call', async () => {
   const ctx = createHarness();
   ctx.scanner.start();
 
@@ -223,6 +237,7 @@ test('protectResponse prevents auto-execution even in auto mode right after a us
   ctx.doc.dispatch('click', { isTrusted: true, target: sendBtn });
 
   const replyEl = makeMcpResponse('fs__read');
+  const codeBlockEl = replyEl.__codeBlocks[0].element;
   ctx.responses.push(replyEl);
   ctx.scanner.protectResponse(replyEl);
 
@@ -231,7 +246,8 @@ test('protectResponse prevents auto-execution even in auto mode right after a us
   ctx.scanner.scanResponses();
   await new Promise((r) => setImmediate(r));
 
-  assert.equal(ctx.createdCards.length, 1);
+  assert.equal(ctx.createdCards.length, 0);
+  assert.notEqual(codeBlockEl.style.display, 'none');
   assert.equal(ctx.executedCalls.length, 0);
   assert.equal(ctx.insertedTexts.length, 0);
 });
@@ -326,4 +342,60 @@ test('dispose removes listeners, disconnects observer, clears timers, disposes c
   // Calling dispose again is a safe no-op.
   ctx.scanner.dispose();
   assert.equal(ctx.doc.activeListenerCount(), 0);
+});
+
+test('bridge reply preserves mcp-call code block visibility for extractResponseMarkdown and restores pre-collapsed blocks', () => {
+  const ctx = createHarness();
+  ctx.scanner.start();
+
+  // Simulate a bridge job streaming a response containing a table + example mcp-call block.
+  ctx.setBridgeActive(true);
+  const mcpBlock = h(
+    'div',
+    { 'data-testid': 'code-block', translate: 'no' },
+    h('div', { 'data-suppress-highlight-to-ask': '' }, h('span', {}, 'mcp-call')),
+    h('pre', {}, h('code', {}, '{"id":"smoke_1","tool":"smoke__noop","arguments":{"ok":true}}\n')),
+  );
+  const bridgeReply = h(
+    'div',
+    { 'data-model-response-turn-id': 'r_bridge_example' },
+    h('p', {}, '示例说明'),
+    mcpBlock,
+  );
+  bridgeReply.__codeBlocks = markdownMod.extractCodeBlocksFromElement(bridgeReply);
+  ctx.responses.push(bridgeReply);
+
+  // Scan while bridge job is active -> must NOT collapse or hide the mcp-call block.
+  ctx.scanner.scanResponses();
+  assert.notEqual(mcpBlock.style.display, 'none');
+  assert.equal(ctx.createdCards.length, 0);
+
+  // Protect reply, end bridge job, scan again -> still visible and extractable.
+  ctx.scanner.protectResponse(bridgeReply);
+  ctx.setBridgeActive(false);
+  ctx.scanner.scanResponses();
+  assert.notEqual(mcpBlock.style.display, 'none');
+  assert.equal(ctx.createdCards.length, 0);
+
+  const extracted = markdownMod.extractResponseMarkdown(bridgeReply);
+  assert.match(extracted, /示例说明/);
+  assert.match(extracted, /```mcp-call/);
+  assert.match(extracted, /smoke__noop/);
+
+  // Defensive fallback: if a block was somehow collapsed before protectResponse(), restore display.
+  const preCollapsedBlock = h(
+    'div',
+    { 'data-testid': 'code-block' },
+    h('div', { 'data-suppress-highlight-to-ask': '' }, h('span', {}, 'mcp-call')),
+    h('pre', {}, h('code', {}, '{"id":"c2","tool":"smoke__restore","arguments":{}}\n')),
+  );
+  const lateProtectedReply = h('div', {}, preCollapsedBlock);
+  lateProtectedReply.__codeBlocks = markdownMod.extractCodeBlocksFromElement(lateProtectedReply);
+  ctx.responses.push(lateProtectedReply);
+  ctx.scanner.scanResponses();
+  assert.equal(preCollapsedBlock.style.display, 'none');
+
+  ctx.scanner.protectResponse(lateProtectedReply);
+  assert.notEqual(preCollapsedBlock.style.display, 'none');
+  assert.match(markdownMod.extractResponseMarkdown(lateProtectedReply), /smoke__restore/);
 });

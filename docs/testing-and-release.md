@@ -16,7 +16,7 @@ npm test
 
 - `npm run build`：依次编译 `@gemini-mcp/shared`、`@gemini-mcp/proxy` 并用 esbuild 打包 `@gemini-mcp/extension`（同时生成 16/48/128 PNG 图标）。
 - `npm run typecheck`：以 `strict: true` 对三个包执行 `tsc --noEmit`。
-- `npm test`：运行以下全部离线测试（共 45 项）：
+- `npm test`：运行以下全部离线测试（共 46 项）：
   - `packages/shared/test/protocol.test.mjs`（18 项）：`mcp-call` 单条/批量解析、通用 JSON 回退、流式半截 JSON 容错、工具消歧、提示词构建、长输出头尾截断与内嵌围栏转义、`resolveThinkingLevelSelection` 思考等级匹配/就近降级/最高档策略、`splitModelAndThinkingLabel` 后缀拆分、泛型 `syncOptionSelection` 与 `mergeBridgeModelState` 统一状态合并语义。
   - `packages/proxy/test/proxy.test.mjs`（13 项）：
     - `stdio` 与 `streamable-http` 多服务聚合、Bearer 鉴权、工具调用与 `/api/reload`
@@ -29,10 +29,10 @@ npm test
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起
     - `BridgeManager` 在 `recordTab()` 与 `completeJob()` 下保持 `availableModels`/`availableThinkingLevels` 选中态同步、切模型清理旧思考缓存及空数组防误清
-  - `packages/extension/test/`（14 项）：
+  - `packages/extension/test/`（15 项）：
     - `response-markdown.test.mjs`（8 项）：2026 版 `ice-code-block` 折叠/展开态过滤、`[data-testid="code-block"]` 语言围栏提取与头栏不外泄、无思考区普通表格回复兼容、旧版 `<code-block>`/`<model-thoughts>` 兼容、`mcp-call` 外层包装容器识别、内嵌 `` ``` `` 围栏升级与语言别名映射。
     - `gemini-model-menu.test.mjs`（2 项）：模型/思考等级菜单项与子菜单触发器纯 DOM 解析、`SEND_BUTTON_SELECTOR` 新旧发送按钮匹配。
-    - `mcp-scanner.test.mjs`（4 项）：`protectResponse()` 桥接回复防误执行、`isBridgeJobActive()` 护栏与防合成点击污染、SPA 路由水合防重放与真实用户提交自动执行、`dispose()` 监听器/Observer/定时器幂等回收。
+    - `mcp-scanner.test.mjs`（5 项）：`protectResponse()` 桥接回复防误执行与不折叠保留 `mcp-call` 原文、`isBridgeJobActive()` 护栏与防合成点击污染、SPA 路由水合防重放与真实用户提交自动执行、`dispose()` 监听器/Observer/定时器幂等回收。
 
 ### 离线测试原则
 

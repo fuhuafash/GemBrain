@@ -63,6 +63,7 @@ export class McpScanner {
 
   private readonly historicalResponses = new WeakSet<HTMLElement>();
   private readonly autoExecutedResponses = new WeakSet<HTMLElement>();
+  private readonly bridgeResponses = new WeakSet<HTMLElement>();
   private readonly mountedCards = new WeakMap<HTMLElement, Map<string, ToolCardLike>>();
   private readonly responseCards = new WeakMap<HTMLElement, ToolCardLike[]>();
   private readonly allCards = new Set<ToolCardLike>();
@@ -161,11 +162,19 @@ export class McpScanner {
 
   /**
    * Unconditionally protects a response element (e.g. an Antigravity bridge reply)
-   * from ever being auto-executed, regardless of automationMode.
+   * from ever being auto-executed or having its mcp-call blocks collapsed/hidden
+   * from extractResponseMarkdown().
    */
   protectResponse(el: HTMLElement): void {
     this.historicalResponses.add(el);
     this.autoExecutedResponses.add(el);
+    this.bridgeResponses.add(el);
+    for (const [blockEl] of this.collapsedBlocks.entries()) {
+      if (el.contains(blockEl)) {
+        this.setBlockHidden(blockEl, false);
+        this.collapsedBlocks.delete(blockEl);
+      }
+    }
   }
 
   applyCollapsePreference(): void {
@@ -278,6 +287,15 @@ export class McpScanner {
     for (const responseEl of responses) {
       if (hydratingHistory) {
         this.historicalResponses.add(responseEl);
+      }
+
+      // Skip collapsing/mounting ToolCards on Antigravity bridge replies so example mcp-call
+      // blocks stay visible for extractResponseMarkdown() and never clutter or execute.
+      if (
+        this.bridgeResponses.has(responseEl) ||
+        (bridgeActive && !this.historicalResponses.has(responseEl))
+      ) {
+        continue;
       }
 
       const blocks = this.options.adapter.extractCodeBlocks(responseEl);
