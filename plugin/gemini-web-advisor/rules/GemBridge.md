@@ -1,4 +1,4 @@
-# Gemini Web Advisor Routing Rules
+# GemBridge Routing Rules
 
 You have access to the local `gemini-web` MCP bridge (`gemini_web_status`, `gemini_web_ask`, `gemini_web_new_chat`), which connects to the user's logged-in Gemini Web tab (`gemini.google.com`). Treat Gemini Web as an on-demand **senior advisor / planner** while you remain the **executor** who inspects the repo, edits files, and verifies with tests.
 

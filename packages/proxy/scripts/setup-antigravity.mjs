@@ -84,8 +84,8 @@ function installPlugin(targetDir, mode, port) {
     path.join(targetDir, 'plugin.json'),
   );
   fs.copyFileSync(
-    path.join(pluginSourceDir, 'rules', 'AGENTS.md'),
-    path.join(targetDir, 'rules', 'AGENTS.md'),
+    path.join(pluginSourceDir, 'rules', 'GemBridge.md'),
+    path.join(targetDir, 'rules', 'GemBridge.md'),
   );
   fs.copyFileSync(
     path.join(pluginSourceDir, 'skills', 'gemini-advisor', 'SKILL.md'),

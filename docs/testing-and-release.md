@@ -22,7 +22,7 @@ npm test
     - `stdio` 与 `streamable-http` 多服务聚合、Bearer 鉴权、工具调用与 `/api/reload`
     - 反重力 MCP Client → `/mcp` → `BridgeManager` → 模拟扩展长轮询端到端链路
     - `loadMergedConfig` 自动同步反重力配置、`serverUrl` 兼容与自递归过滤
-    - `setup-antigravity.mjs` 原生插件安装/卸载与 `rules/AGENTS.md` 体积检查
+    - `setup-antigravity.mjs` 原生插件安装/卸载与 `rules/GemBridge.md` 体积检查
     - `setup-antigravity.mjs --legacy-mcp` 合并与 `.bak` 备份
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起
@@ -62,6 +62,6 @@ Remove-Item -Recurse -Force $tmp
 - [ ] `npm run build`、`npm run typecheck`、`npm test` 全部通过（与 `.github/workflows/ci.yml` 一致）。
 - [ ] 修改 `package.json` 的名称、版本或依赖时，已同步更新 `package-lock.json`（保障 CI `npm ci`）。
 - [ ] `git status --short` 中没有 `node_modules/`、`dist/`、`config.json`、`*.bak` 或本地 `AGENTS.md`。
-- [ ] `plugin/gemini-web-advisor/rules/AGENTS.md` 未被 `.gitignore` 误忽略，且体积远低于 24 KB 上限。
+- [ ] `plugin/gemini-web-advisor/rules/GemBridge.md` 未被 `.gitignore` 误忽略，且体积远低于 24 KB 上限。
 - [ ] 仓库文本中无个人用户名或本机绝对路径残留。
 - [ ] `setup-antigravity.sh` 保持 `100755` 可执行位；Windows 脚本保持 CRLF + 纯 ASCII。
