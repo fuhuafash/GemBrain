@@ -430,6 +430,62 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
   }
 });
 
+test('setup-antigravity.mjs --check detects stale and current plugin installs', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-mcp-plugin-check-'));
+  const targetDir = path.join(tmpDir, 'plugins', 'gemini-web-advisor');
+  const requiredDist = [
+    path.resolve(__dirname, '../dist/cli.js'),
+    path.resolve(__dirname, '../dist/mcp-stdio.js'),
+    path.resolve(__dirname, '../../extension/dist/background.js'),
+    path.resolve(__dirname, '../../extension/dist/content.js'),
+    path.resolve(__dirname, '../../extension/dist/popup.js'),
+  ];
+
+  try {
+    if (requiredDist.some((filePath) => !fs.existsSync(filePath))) {
+      execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
+        cwd: path.resolve(__dirname, '../../..'),
+        stdio: 'inherit',
+        shell: process.platform === 'win32',
+      });
+    }
+
+    let staleStatus = 0;
+    try {
+      execFileSync(process.execPath, [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096'], {
+        encoding: 'utf-8',
+      });
+    } catch (err) {
+      staleStatus = err.status;
+    }
+    assert.equal(staleStatus, 2);
+
+    execFileSync(process.execPath, [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3096']);
+    const fresh = execFileSync(
+      process.execPath,
+      [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096'],
+      { encoding: 'utf-8' },
+    );
+    assert.match(fresh, /已是最新/);
+
+    fs.writeFileSync(path.join(targetDir, 'plugin.json'), '{"name":"stale"}\n', 'utf-8');
+    let mismatchStatus = 0;
+    try {
+      execFileSync(process.execPath, [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096'], {
+        encoding: 'utf-8',
+      });
+    } catch (err) {
+      mismatchStatus = err.status;
+    }
+    assert.equal(mismatchStatus, 2);
+
+    execFileSync(process.execPath, [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3096']);
+    execFileSync(process.execPath, [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096']);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('setup-antigravity.mjs --legacy-mcp safely merges and backs up target mcp_config.json', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-mcp-setup-'));
   const targetPath = path.join(tmpDir, 'nested', 'mcp_config.json');

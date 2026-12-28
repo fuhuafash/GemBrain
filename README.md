@@ -43,6 +43,7 @@ npm run setup:antigravity
 
 > - 卸载插件：`npm run uninstall:antigravity`
 > - 仅注册 MCP 工具（不装外置大脑规则）：在脚本后追加 `--legacy-mcp`
+> - Windows 日常启动：双击 `start-gemini-mcp.cmd`。它会先检查插件注册和本地 dist 是否最新，过期时询问是否更新，然后再启动 Proxy
 
 ### 3️⃣ 加载 Chrome 扩展
 
@@ -76,7 +77,7 @@ GemBridge/
 ├── docs/                        工程文档（架构 / 扩展指南 / 测试与发布）
 ├── setup-antigravity.cmd        Windows 一键安装插件
 ├── setup-antigravity.sh         macOS / Linux 一键安装插件
-├── start-gemini-mcp.cmd         可选：前台启动 Proxy（带热重载）
+├── start-gemini-mcp.cmd         Windows 日常入口：检查注册后启动 Proxy
 ├── start-gemini-mcp-silent.vbs  可选：Windows 静默后台启动
 ├── config.example.json          外部 MCP 配置示例
 └── .github/workflows/ci.yml     GitHub Actions CI

@@ -18,11 +18,12 @@ npm test
 - `npm run typecheck`：以 `strict: true` 对三个包执行 `tsc --noEmit`。
 - `npm test`：运行以下全部离线测试：
   - `packages/shared/test/protocol.test.mjs`（7 项）：`mcp-call` 单条/批量解析、通用 JSON 回退、流式半截 JSON 容错、工具消歧、提示词构建、长输出头尾截断与内嵌围栏转义。
-  - `packages/proxy/test/proxy.test.mjs`（7 项）：
+  - `packages/proxy/test/proxy.test.mjs`（8 项）：
     - `stdio` 与 `streamable-http` 多服务聚合、Bearer 鉴权、工具调用与 `/api/reload`
     - 反重力 MCP Client → `/mcp` → `BridgeManager` → 模拟扩展长轮询端到端链路
     - `loadMergedConfig` 自动同步反重力配置、`serverUrl` 兼容与自递归过滤
     - `setup-antigravity.mjs` 原生插件安装/卸载与 `rules/GemBridge.md` 体积检查
+    - `setup-antigravity.mjs --check` 识别未安装、内容过期与更新后的最新状态
     - `setup-antigravity.mjs --legacy-mcp` 合并与 `.bak` 备份
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起
@@ -35,16 +36,17 @@ npm test
 
 ## 2. Windows 脚本实测方法
 
-改动 `setup-antigravity.cmd`、`start-gemini-mcp.cmd` 或 `setup-antigravity.mjs` 后，在 PowerShell 用真实 `cmd.exe` 验证：
+改动 `setup-antigravity.cmd`、`start-gemini-mcp.cmd`、`setup-antigravity.mjs` 或 `start-gemini-mcp.mjs` 后，在 PowerShell 用真实 `cmd.exe` 验证：
 
 ```powershell
 $env:GEMBRIDGE_NO_PAUSE = '1'
 $tmp = Join-Path $env:TEMP 'gembridge-cmd-test'
 cmd.exe /c "setup-antigravity.cmd --target `"$tmp`""
+cmd.exe /c "start-gemini-mcp.cmd --target `"$tmp`" --no-start --yes"
 Remove-Item -Recurse -Force $tmp
 ```
 
-确认退出码为 `0`、中文输出无乱码、无 `'...' 不是内部或外部命令` 报错，且 `.cmd`/`.bat`/`.vbs` 为纯 ASCII + CRLF，`.sh` 为 LF。
+确认退出码为 `0`、中文输出无乱码、无 `'...' 不是内部或外部命令` 报错，且 `.cmd`/`.bat`/`.vbs` 为纯 ASCII + CRLF，`.sh` 为 LF。启动脚本实测必须带临时 `--target` 和 `--no-start`，严禁写入真实 `~/.gemini/config/`，也不要在测试里拉起真实 Proxy。
 
 ## 3. Chrome 实机冒烟测试清单
 
