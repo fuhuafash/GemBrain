@@ -73,6 +73,7 @@ GemBridge/
 │   ├── shared/                  零运行时依赖（类型契约 / 协议解析）
 │   ├── proxy/                   本地 MCP Proxy / Bridge / stdio 自动拉起入口
 │   └── extension/               Chrome MV3 扩展（灵动胶囊 / 控制中心）
+├── docs/                        工程文档（架构 / 扩展指南 / 测试与发布）
 ├── setup-antigravity.cmd        Windows 一键安装插件
 ├── setup-antigravity.sh         macOS / Linux 一键安装插件
 ├── start-gemini-mcp.cmd         可选：前台启动 Proxy（带热重载）

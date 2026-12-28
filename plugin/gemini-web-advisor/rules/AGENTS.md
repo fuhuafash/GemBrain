@@ -7,7 +7,7 @@ You have access to the local `gemini-web` MCP bridge (`gemini_web_status`, `gemi
 - Before calling `gemini_web_ask` or `gemini_web_new_chat`, call `gemini_web_status`.
 - If `connected` is `false` or the bridge is unreachable:
   - **When the user did NOT explicitly ask to use Gemini Web**: silently continue solving the task yourself without failing or nagging the user.
-  - **When the user DID explicitly ask to use Gemini Web**: briefly inform them to open `https://gemini.google.com` in Chrome with the Gemini MCP extension enabled.
+  - **When the user DID explicitly ask to use Gemini Web**: briefly inform them to open `https://gemini.google.com` in Chrome with the GemBridge extension enabled.
 
 ## 2. When TO Consult Gemini Web (`gemini_web_ask`)
 

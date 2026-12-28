@@ -1,0 +1,74 @@
+# Chrome 扩展开发指南
+
+本文档面向维护 `packages/extension` 的开发者，说明 `SiteAdapter` 抽象、DOM 选择器维护点以及 Gemini Web SPA 场景下的防 Bug 不变量。
+
+## 1. 架构与安全约束
+
+- **零前端框架**：全部 UI 使用原生 TypeScript + Shadow DOM 隔离样式，通过 `packages/extension/scripts/build.mjs`（esbuild）打包至 `packages/extension/dist/`。
+- **禁止从 content script 直接 fetch 本地 Proxy**：所有 `http://127.0.0.1:*` 请求必须经 `chrome.runtime.sendMessage` 交由 `background.ts` Service Worker 转发，以绕过 Mixed Content 与 Private Network Access 限制。
+- **防 XSS**：严禁把模型输出或工具结果写入 `innerHTML`。输入文本注入通过逐行创建 `<p>` / `<br>` 并设置 `textContent` 完成；卡片与控制中心同样只使用 `textContent`。
+
+## 2. `SiteAdapter` 接口与选择器维护
+
+核心抽象定义在 `packages/extension/src/gemini-adapter.ts`：
+
+```ts
+export interface SiteAdapter {
+  getInputElement(): HTMLElement | null;
+  getDraftText(): string;
+  insertText(text: string, mode?: 'replace' | 'append'): boolean;
+  submit(): boolean;
+  isStreaming(): boolean;
+  getResponses(): HTMLElement[];
+  extractCodeBlocks(responseEl: HTMLElement): ExtractedCodeBlock[];
+  extractResponseMarkdown(responseEl: HTMLElement): string;
+  startNewChat(): Promise<boolean>;
+}
+```
+
+Gemini Web 改版时，只需集中检查 `gemini-adapter.ts` 顶部的 4 组选择器：
+
+- `INPUT_SELECTORS`：富文本输入框（Quill `contenteditable`）
+- `SEND_BUTTON_SELECTORS`：发送按钮（找不到或不可用时 `submit()` 会兜底派发 `Enter` 键盘事件）
+- `STOP_BUTTON_SELECTORS`：停止生成按钮（用于判定 `isStreaming()`）
+- `NEW_CHAT_SELECTORS`：新对话按钮（当前已处于空对话且无草稿时直接返回 `true`）
+
+### 新增其他网页 AI 平台（如 Google AI Studio）
+
+1. 在 `packages/extension/src/` 新增适配器文件实现 `SiteAdapter`。
+2. 在 `packages/extension/manifest.json` 的 `content_scripts.matches` 与 `host_permissions` 中补充目标域名。
+3. 在 `content.ts` 中根据 `window.location.hostname` 选择对应适配器实例。
+
+## 3. 关键页面生命周期不变量
+
+### 3.1 SPA 历史对话防重放
+
+Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面。`content.ts` 通过以下机制避免把旧对话中的 `mcp-call` 自动重放：
+
+- 初始加载时将现有 `model-response` 全部加入 `historicalResponses`。
+- 捕获点击发送按钮和编辑器内回车事件记录 `lastUserSubmitAt`。
+- 检测到 `window.location.href` 变化且并非刚由用户/桥接发起发送时，开启 2s 历史水合窗口，将新出现的消息统一标记为历史消息。
+
+### 3.2 桥接回复隔离（防示例 JSON 误执行）
+
+反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。因此 `waitForGeminiReply()` 一旦识别到新的 `targetEl`，会**无条件**同时加入 `historicalResponses` 和 `autoExecutedResponses`，无论当前是全自动、轻确认还是手动模式。
+
+### 3.3 草稿防覆盖与 `newChat` 失败保护
+
+- `newChat: false` 且 `adapter.getDraftText().length > 0` 时，桥接任务直接返回错误保护用户草稿。
+- `newChat: true` 时必须校验 `startNewChat()` 结果；如果点击失败且当前页面仍有旧消息，中止提问并报错，避免误发进旧对话。
+- 全自动工具批次执行完成后，若检测到用户在等待期间输入了草稿，跳过自动回填并弹出提示。
+
+### 3.4 Thinking 模型过滤与 Markdown 序列化
+
+`extractResponseMarkdown()` 遵循以下规则：
+
+1. 优先选择 `message-content .markdown` 或 `message-content`，再退回不在 `<model-thoughts>` 内的 `.markdown`。
+2. 遍历节点时显式跳过 `<model-thoughts>`、`[data-test-id="thoughts-content"]`、`[data-gemini-mcp-card]`、`#gemini-mcp-root`、`BUTTON`/`STYLE`/`SCRIPT`/`SVG`。
+3. 保留 `<code-block>` 与 `<pre>` 的语言围栏（兼容 header decoration 提取），并将 `<table>` 转为标准 GFM Markdown 表格（转义单元格内 `|`）。
+
+### 3.5 页面主题同步与内存清理
+
+- `storage.ts` 中的 `syncHostTheme(host)` 根据页面 `dark-theme`/`light-theme` 类名、背景色 RGB 亮度及 `prefers-color-scheme` 兜底，设置 `:host([data-theme="dark"|"light"])`。
+- `sidebar.ts` 与 `tool-card.ts` 均基于 `:host([data-theme="dark"])` 切换深色变量，避免系统主题与 Gemini 网页主题不一致。
+- `ToolCard` 暴露 `dispose()` 停止主题 `MutationObserver`；`content.ts` 扫描时清理 `!card.host.isConnected` 的卡片与 `!el.isConnected` 的折叠记录。

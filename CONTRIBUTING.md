@@ -7,6 +7,12 @@ Thanks for your interest in contributing! This project stays intentionally lean 
 - `packages/extension`: Zero frontend frameworks (vanilla TypeScript, Shadow DOM, esbuild).
 - `plugin/gemini-web-advisor`: Native Antigravity plugin (manifest, advisor routing rules, prompt templates skill).
 
+## Engineering Docs
+
+- [Architecture](docs/architecture.md): module boundaries, sequence diagrams, HTTP/SSE/`/mcp` contracts, and config sync rules.
+- [Chrome Extension Guide](docs/extension-guide.md): `SiteAdapter`, DOM selectors, SPA history guard, thinking filter, and theme sync.
+- [Testing and Release](docs/testing-and-release.md): offline test suites, browser smoke checklist, and release checks.
+
 ## Local Development
 
 ```bash

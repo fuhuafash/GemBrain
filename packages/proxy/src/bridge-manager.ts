@@ -172,7 +172,7 @@ export class BridgeManager extends EventEmitter {
       return Promise.resolve({
         ok: false,
         error:
-          'No active Gemini Web tab connected. Open https://gemini.google.com in Chrome with the Gemini MCP extension enabled.',
+          'No active Gemini Web tab connected. Open https://gemini.google.com in Chrome with the GemBridge extension enabled.',
         durationMs: 0,
       });
     }

@@ -1,0 +1,67 @@
+# 测试与发布检查指南
+
+本文档汇总 GemBridge 的自动化测试范围、真实浏览器冒烟清单与开源发布检查项。
+
+## 1. 自动化验证命令
+
+每次修改代码后，在仓库根目录执行：
+
+```powershell
+npm run build
+npm run typecheck
+npm test
+```
+
+各命令校验内容：
+
+- `npm run build`：依次编译 `@gemini-mcp/shared`、`@gemini-mcp/proxy` 并用 esbuild 打包 `@gemini-mcp/extension`（同时生成 16/48/128 PNG 图标）。
+- `npm run typecheck`：以 `strict: true` 对三个包执行 `tsc --noEmit`。
+- `npm test`：运行以下全部离线测试：
+  - `packages/shared/test/protocol.test.mjs`（7 项）：`mcp-call` 单条/批量解析、通用 JSON 回退、流式半截 JSON 容错、工具消歧、提示词构建、长输出头尾截断与内嵌围栏转义。
+  - `packages/proxy/test/proxy.test.mjs`（7 项）：
+    - `stdio` 与 `streamable-http` 多服务聚合、Bearer 鉴权、工具调用与 `/api/reload`
+    - 反重力 MCP Client → `/mcp` → `BridgeManager` → 模拟扩展长轮询端到端链路
+    - `loadMergedConfig` 自动同步反重力配置、`serverUrl` 兼容与自递归过滤
+    - `setup-antigravity.mjs` 原生插件安装/卸载与 `rules/AGENTS.md` 体积检查
+    - `setup-antigravity.mjs --legacy-mcp` 合并与 `.bak` 备份
+    - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
+    - `McpManager` 超时 `stdio` 子进程干净回收无挂起
+
+### 离线测试原则
+
+- `stdio` 测试统一使用 `process.execPath` 启动仓库内 mock 脚本，不依赖外网或 `npx`。
+- HTTP 测试服务统一绑定 `127.0.0.1` 端口 `0`（随机空闲端口）。
+- 安装脚本测试必须传 `--target <os.tmpdir() 下的临时目录>`，严禁触碰真实 `~/.gemini/config/`。
+
+## 2. Windows 脚本实测方法
+
+改动 `setup-antigravity.cmd`、`start-gemini-mcp.cmd` 或 `setup-antigravity.mjs` 后，在 PowerShell 用真实 `cmd.exe` 验证：
+
+```powershell
+$env:GEMBRIDGE_NO_PAUSE = '1'
+$tmp = Join-Path $env:TEMP 'gembridge-cmd-test'
+cmd.exe /c "setup-antigravity.cmd --target `"$tmp`""
+Remove-Item -Recurse -Force $tmp
+```
+
+确认退出码为 `0`、中文输出无乱码、无 `'...' 不是内部或外部命令` 报错，且 `.cmd`/`.bat`/`.vbs` 为纯 ASCII + CRLF，`.sh` 为 LF。
+
+## 3. Chrome 实机冒烟测试清单
+
+自动化测试无法覆盖真实登录后的 Gemini Web DOM，涉及 `extension` 改动时建议在浏览器核对：
+
+1. 在 `chrome://extensions/` 重新加载 `packages/extension/dist`，刷新 `https://gemini.google.com`。
+2. 确认右下角出现 **GemBridge** 灵动胶囊，Proxy 启动后圆点变绿。
+3. 在 Gemini 网页切换浅色/深色主题，确认胶囊、控制中心和工具执行条同步跟随。
+4. 从反重力调用 `gemini_web_status` 与 `gemini_web_ask`，使用 Thinking 模型时确认返回结果不含 `<model-thoughts>` 思考过程，且 Markdown 表格与代码块完整。
+5. 在输入框输入草稿后触发 `gemini_web_ask(newChat: false)`，确认草稿未被覆盖并返回友好错误。
+6. 在左侧栏切换到包含 `mcp-call` 的历史对话，确认不会自动重放工具调用。
+
+## 4. 提交与开源发布检查表
+
+- [ ] `npm run build`、`npm run typecheck`、`npm test` 全部通过（与 `.github/workflows/ci.yml` 一致）。
+- [ ] 修改 `package.json` 的名称、版本或依赖时，已同步更新 `package-lock.json`（保障 CI `npm ci`）。
+- [ ] `git status --short` 中没有 `node_modules/`、`dist/`、`config.json`、`*.bak` 或本地 `AGENTS.md`。
+- [ ] `plugin/gemini-web-advisor/rules/AGENTS.md` 未被 `.gitignore` 误忽略，且体积远低于 24 KB 上限。
+- [ ] 仓库文本中无个人用户名或本机绝对路径残留。
+- [ ] `setup-antigravity.sh` 保持 `100755` 可执行位；Windows 脚本保持 CRLF + 纯 ASCII。
