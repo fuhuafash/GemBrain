@@ -445,18 +445,25 @@ async function init(): Promise<void> {
     while (Date.now() < deadline) {
       await sleep(300);
       const responses = adapter.getResponses();
-      if (!targetEl) {
-        const latest = responses.length > 0 ? responses[responses.length - 1] : null;
-        if (responses.length > beforeCount || (latest && latest !== beforeLastEl)) {
-          targetEl = latest;
-        } else if (latest) {
-          const text = (latest.textContent ?? '').trim();
-          if (text && text !== beforeLastText) {
-            targetEl = latest;
-          }
+      const latest = responses.length > 0 ? responses[responses.length - 1] : null;
+
+      if (targetEl && !targetEl.isConnected) {
+        targetEl = null;
+      }
+
+      if (latest && latest !== beforeLastEl && latest !== targetEl && (responses.length > beforeCount || !targetEl)) {
+        targetEl = latest;
+        // Never auto-execute tool blocks inside a bridge response requested by Antigravity.
+        historicalResponses.add(targetEl);
+        autoExecutedResponses.add(targetEl);
+        if (!announcedGenerating) {
+          announcedGenerating = true;
+          void reportProgress(jobId, 'Gemini 生成中…');
         }
-        if (targetEl) {
-          // Never auto-execute tool blocks inside a bridge response requested by Antigravity.
+      } else if (!targetEl && latest) {
+        const text = (latest.textContent ?? '').trim();
+        if (text && text !== beforeLastText) {
+          targetEl = latest;
           historicalResponses.add(targetEl);
           autoExecutedResponses.add(targetEl);
           if (!announcedGenerating) {
@@ -464,6 +471,9 @@ async function init(): Promise<void> {
             void reportProgress(jobId, 'Gemini 生成中…');
           }
         }
+      }
+
+      if (!targetEl || !targetEl.isConnected) {
         continue;
       }
 
@@ -481,11 +491,18 @@ async function init(): Promise<void> {
       }
     }
 
-    if (targetEl) {
-      const partial = adapter.extractResponseMarkdown(targetEl);
+    const finalResponses = adapter.getResponses();
+    const latestFinal = finalResponses.length > 0 ? finalResponses[finalResponses.length - 1] : null;
+    const fallbackEl =
+      (targetEl && targetEl.isConnected ? targetEl : null) ??
+      (latestFinal && latestFinal !== beforeLastEl ? latestFinal : null);
+    if (fallbackEl) {
+      const partial = adapter.extractResponseMarkdown(fallbackEl);
       if (partial) return partial;
     }
-    throw new Error('等待 Gemini 回复超时。');
+    throw new Error(
+      `等待 Gemini 回复超时（responses=${finalResponses.length}, streaming=${adapter.isStreaming()}, targetConnected=${Boolean(targetEl?.isConnected)}, textLen=${lastText.length}）。`,
+    );
   };
 
   const handleBridgeJob = async (job: BridgeJob): Promise<BridgeJobResult> => {

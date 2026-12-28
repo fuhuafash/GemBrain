@@ -36,11 +36,11 @@ const SEND_BUTTON_SELECTORS = [
 ];
 
 const STOP_BUTTON_SELECTORS = [
-  'button[aria-label*="Stop" i]',
-  'button[aria-label*="停止"]',
-  'button.stop-button',
-  'mat-icon[fonticon="stop"]',
-  '.stop-icon',
+  'button[aria-label*="Stop" i]:not([disabled])',
+  'button[aria-label*="停止"]:not([disabled])',
+  'button.stop-button:not([disabled])',
+  'button:has(mat-icon[fonticon="stop"]):not([disabled])',
+  'button:has(.stop-icon):not([disabled])',
 ];
 
 const NEW_CHAT_SELECTORS = [
@@ -319,16 +319,27 @@ export class GeminiWebAdapter implements SiteAdapter {
     for (const sel of STOP_BUTTON_SELECTORS) {
       const nodes = document.querySelectorAll(sel);
       for (const node of nodes) {
-        if (isVisible(node)) return true;
+        if (!isVisible(node)) continue;
+        if (node.getAttribute('aria-disabled') === 'true') continue;
+        return true;
       }
     }
     return false;
   }
 
   getResponses(): HTMLElement[] {
-    const primary = Array.from(document.querySelectorAll<HTMLElement>('model-response'));
-    if (primary.length > 0) return primary;
-    return Array.from(document.querySelectorAll<HTMLElement>('message-content'));
+    const groups = [
+      'model-response',
+      'message-content',
+      '.model-response-text, .response-content',
+    ];
+    for (const sel of groups) {
+      const els = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter(
+        (el) => el.isConnected,
+      );
+      if (els.length > 0) return els;
+    }
+    return [];
   }
 
   extractCodeBlocks(responseEl: HTMLElement): ExtractedCodeBlock[] {
@@ -363,11 +374,18 @@ export class GeminiWebAdapter implements SiteAdapter {
   }
 
   extractResponseMarkdown(responseEl: HTMLElement): string {
-    const contentMarkdown = responseEl.querySelector<HTMLElement>('message-content .markdown');
-    const contentRoot = responseEl.querySelector<HTMLElement>('message-content');
-    const nonThoughtMarkdown = Array.from(responseEl.querySelectorAll<HTMLElement>('.markdown')).find(
-      (el) => !el.closest('model-thoughts'),
-    );
+    const hasText = (el: HTMLElement | null | undefined): el is HTMLElement =>
+      Boolean(el && (el.textContent ?? '').trim().length > 0);
+
+    const contentMarkdown = Array.from(
+      responseEl.querySelectorAll<HTMLElement>('message-content .markdown'),
+    ).find((el) => !el.closest('model-thoughts') && hasText(el));
+    const contentRoot = Array.from(
+      responseEl.querySelectorAll<HTMLElement>('message-content'),
+    ).find((el) => !el.closest('model-thoughts') && hasText(el));
+    const nonThoughtMarkdown = Array.from(
+      responseEl.querySelectorAll<HTMLElement>('.markdown'),
+    ).find((el) => !el.closest('model-thoughts') && hasText(el));
     const root = contentMarkdown || contentRoot || nonThoughtMarkdown || responseEl;
 
     const md = childrenToMarkdown(root)
