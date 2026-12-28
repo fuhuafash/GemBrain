@@ -5,6 +5,7 @@ import {
   type AggregatedTool,
   type BridgeJob,
   type BridgeJobResult,
+  type BridgeModelOption,
   type ExtensionRequest,
   type ExtensionResponse,
   type ParsedToolCall,
@@ -13,7 +14,7 @@ import {
   type StatusResponse,
   type ToolCallResult,
 } from '@gemini-mcp/shared';
-import { GeminiWebAdapter } from './gemini-adapter.js';
+import { GeminiWebAdapter, MODEL_MENU_BUTTON_SELECTOR } from './gemini-adapter.js';
 import { Sidebar } from './sidebar.js';
 import { getSettings, onSettingsChanged, saveSettings, type ExtensionSettings } from './storage.js';
 import { ToolCard } from './tool-card.js';
@@ -54,6 +55,23 @@ async function init(): Promise<void> {
   const tabId = getOrCreateTabId();
   let settings: ExtensionSettings = await getSettings();
   let latestStatus: StatusResponse | null = null;
+  let cachedModels: BridgeModelOption[] | undefined;
+
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const target = ev.target;
+      if (!(target instanceof Element)) return;
+      if (!target.closest(MODEL_MENU_BUTTON_SELECTOR)) return;
+      window.setTimeout(() => {
+        const opts = adapter.readVisibleModelOptions();
+        if (opts.length > 0) {
+          cachedModels = opts;
+        }
+      }, 350);
+    },
+    true,
+  );
 
   const historicalResponses = new WeakSet<HTMLElement>();
   const autoExecutedResponses = new WeakSet<HTMLElement>();
@@ -521,6 +539,19 @@ async function init(): Promise<void> {
           : { ok: false, error: '未找到新对话按钮', durationMs: Date.now() - startedAt };
       }
 
+      if (job.type === 'list_models') {
+        const listed = await adapter.listModels();
+        if (listed.availableModels.length > 0) {
+          cachedModels = listed.availableModels;
+        }
+        return {
+          ok: true,
+          currentModel: listed.currentModel,
+          availableModels: listed.availableModels,
+          durationMs: Date.now() - startedAt,
+        };
+      }
+
       if (!job.prompt?.trim()) {
         return { ok: false, error: '提问内容为空', durationMs: Date.now() - startedAt };
       }
@@ -542,6 +573,21 @@ async function init(): Promise<void> {
           error: '输入框有未发送内容，已跳过自动填入',
           durationMs: Date.now() - startedAt,
         };
+      }
+
+      let modelWarning: string | undefined;
+      if (job.model?.trim()) {
+        await reportProgress(job.id, '正在切换模型…');
+        const selectRes = await adapter.selectModel(job.model);
+        if (selectRes.availableModels && selectRes.availableModels.length > 0) {
+          cachedModels = selectRes.availableModels;
+        }
+        if (!selectRes.ok) {
+          const fallbackName = selectRes.currentModel || adapter.getCurrentModel() || '当前模型';
+          const availableNames = selectRes.availableModels?.map((m) => m.name).join('、');
+          const reason = selectRes.reason || '切换失败';
+          modelWarning = `请求模型「${job.model.trim()}」未能切换（${reason}），已改用「${fallbackName}」继续提问${availableNames ? `。可选模型：${availableNames}` : ''}`;
+        }
       }
 
       const beforeResponses = adapter.getResponses();
@@ -585,9 +631,13 @@ async function init(): Promise<void> {
         autoExecutedResponses.add(finalEl);
       }
 
+      const finalCurrentModel = adapter.getCurrentModel();
       return {
         ok: true,
         reply,
+        ...(finalCurrentModel ? { currentModel: finalCurrentModel } : {}),
+        ...(cachedModels !== undefined ? { availableModels: cachedModels } : {}),
+        ...(modelWarning ? { modelWarning } : {}),
         durationMs: Date.now() - startedAt,
       };
     } catch (err) {
@@ -616,6 +666,8 @@ async function init(): Promise<void> {
           title: document.title,
           streaming: adapter.isStreaming(),
           hasDraft: adapter.getDraftText().length > 0,
+          currentModel: adapter.getCurrentModel(),
+          ...(cachedModels !== undefined ? { availableModels: cachedModels } : {}),
           timeoutMs: 20000,
         });
 
@@ -632,20 +684,25 @@ async function init(): Promise<void> {
           continue;
         }
 
-        sidebar.setBridgeActivity(job.type === 'new_chat' ? '正在开启新对话…' : '正在处理请求…');
+        const isQuietJob = job.type === 'list_models';
+        if (!isQuietJob) {
+          sidebar.setBridgeActivity(job.type === 'new_chat' ? '正在开启新对话…' : '正在处理请求…');
+        }
         const result = await handleBridgeJob(job);
         await sendProxyRequest({
           type: 'BRIDGE_COMPLETE',
           jobId: job.id,
           result,
         });
-        sidebar.setBridgeActivity(null);
-        sidebar.showToast(
-          result.ok
-            ? `已完成 ${(result.durationMs / 1000).toFixed(1)}s`
-            : `${result.error ?? '请求失败'}`,
-          4000,
-        );
+        if (!isQuietJob) {
+          sidebar.setBridgeActivity(null);
+          sidebar.showToast(
+            result.ok
+              ? `已完成 ${(result.durationMs / 1000).toFixed(1)}s`
+              : `${result.error ?? '请求失败'}`,
+            4000,
+          );
+        }
         void refreshStatus();
       } catch {
         await sleep(3000);

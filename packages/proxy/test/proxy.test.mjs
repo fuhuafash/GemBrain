@@ -224,9 +224,15 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
   const agyClient = new Client({ name: 'test-antigravity', version: '1.0.0' });
   const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
 
-  // Simulated Gemini Web content script long-poll worker.
+  // Simulated Gemini Web content script long-poll worker (handles refreshModels + ask).
   const pollPromise = (async () => {
-    const res = await fetch(`${baseUrl}/api/bridge/poll`, {
+    const initialModels = [
+      { id: 'bard-mode-option-h', name: 'Helium', description: '日常帮助', selected: true, disabled: false },
+      { id: 'bard-mode-option-n', name: 'Neon', description: '更深入的分析', selected: false, disabled: false },
+    ];
+
+    // Job 1: list_models triggered by gemini_web_status({ refreshModels: true })
+    const res1 = await fetch(`${baseUrl}/api/bridge/poll`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -235,26 +241,59 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
         title: 'Gemini',
         streaming: false,
         hasDraft: false,
+        currentModel: 'Helium',
         timeoutMs: 8000,
       }),
     });
-    const { job } = await res.json();
-    assert.ok(job, 'Expected simulated extension to receive a queued job');
-    assert.equal(job.type, 'ask');
-    assert.equal(job.prompt, 'Review this design');
+    const { job: job1 } = await res1.json();
+    assert.ok(job1, 'Expected simulated extension to receive list_models job');
+    assert.equal(job1.type, 'list_models');
 
-    await fetch(`${baseUrl}/api/bridge/jobs/${job.id}/progress`, {
+    await fetch(`${baseUrl}/api/bridge/jobs/${job1.id}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ok: true,
+        currentModel: 'Helium',
+        availableModels: initialModels,
+        durationMs: 120,
+      }),
+    });
+
+    // Job 2: ask with model switch to Neon
+    const res2 = await fetch(`${baseUrl}/api/bridge/poll`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tabId: 'tab_test',
+        url: 'https://gemini.google.com/app',
+        title: 'Gemini',
+        streaming: false,
+        hasDraft: false,
+        currentModel: 'Helium',
+        timeoutMs: 8000,
+      }),
+    });
+    const { job: job2 } = await res2.json();
+    assert.ok(job2, 'Expected simulated extension to receive ask job');
+    assert.equal(job2.type, 'ask');
+    assert.equal(job2.prompt, 'Review this design');
+    assert.equal(job2.model, 'Neon');
+
+    await fetch(`${baseUrl}/api/bridge/jobs/${job2.id}/progress`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phase: 'Gemini 生成中…' }),
     });
 
-    await fetch(`${baseUrl}/api/bridge/jobs/${job.id}/complete`, {
+    await fetch(`${baseUrl}/api/bridge/jobs/${job2.id}/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ok: true,
         reply: '## Looks great\n\nAll clean.',
+        currentModel: 'Neon',
+        modelWarning: 'test fallback notice',
         durationMs: 420,
       }),
     });
@@ -270,19 +309,30 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
     assert.ok(listed.tools.some((t) => t.name === 'gemini_web_ask'));
     assert.ok(listed.tools.some((t) => t.name === 'gemini_web_new_chat'));
 
-    const statusCall = await agyClient.callTool({ name: 'gemini_web_status', arguments: {} });
+    const statusCall = await agyClient.callTool({
+      name: 'gemini_web_status',
+      arguments: { refreshModels: true },
+    });
     const parsedStatus = JSON.parse(statusCall.content[0].text);
     assert.equal(parsedStatus.connected, true);
     assert.equal(parsedStatus.activeTabs, 1);
+    assert.equal(parsedStatus.currentModel, 'Helium');
+    assert.equal(parsedStatus.availableModels.length, 2);
+    assert.equal(parsedStatus.availableModels[1].name, 'Neon');
 
     const askCall = await agyClient.callTool({
       name: 'gemini_web_ask',
-      arguments: { prompt: 'Review this design', timeoutSec: 15 },
+      arguments: { prompt: 'Review this design', model: 'Neon', timeoutSec: 15 },
     });
     assert.equal(askCall.isError, undefined);
+    assert.match(askCall.content[0].text, /\[GemBridge\] test fallback notice/);
     assert.match(askCall.content[0].text, /Looks great/);
 
     await pollPromise;
+
+    const afterStatusCall = await agyClient.callTool({ name: 'gemini_web_status', arguments: {} });
+    const afterStatus = JSON.parse(afterStatusCall.content[0].text);
+    assert.equal(afterStatus.currentModel, 'Neon');
   } finally {
     await agyClient.close().catch(() => {});
     bridge.close();

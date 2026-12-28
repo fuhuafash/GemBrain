@@ -1,6 +1,7 @@
 import type {
   AggregatedTool,
   BridgeJobResult,
+  BridgeModelOption,
   BridgeStatus,
   ServerStatus,
   ToolCallRequest,
@@ -53,6 +54,8 @@ export type ExtensionRequest =
       title: string;
       streaming: boolean;
       hasDraft: boolean;
+      currentModel?: string;
+      availableModels?: BridgeModelOption[];
       timeoutMs?: number;
     }
   | { type: 'BRIDGE_PROGRESS'; jobId: string; phase: string }

@@ -1,3 +1,5 @@
+import type { BridgeModelOption } from '@gemini-mcp/shared';
+
 export interface ExtractedCodeBlock {
   /** DOM element to mount the tool pill immediately after. */
   element: HTMLElement;
@@ -5,6 +7,14 @@ export interface ExtractedCodeBlock {
   lang: string;
   /** Raw code text inside the block. */
   code: string;
+}
+
+export interface ModelSelectResult {
+  ok: boolean;
+  switched: boolean;
+  currentModel?: string;
+  availableModels?: BridgeModelOption[];
+  reason?: string;
 }
 
 export interface SiteAdapter {
@@ -17,6 +27,10 @@ export interface SiteAdapter {
   extractCodeBlocks(responseEl: HTMLElement): ExtractedCodeBlock[];
   extractResponseMarkdown(responseEl: HTMLElement): string;
   startNewChat(): Promise<boolean>;
+  getCurrentModel(): string | undefined;
+  readVisibleModelOptions(): BridgeModelOption[];
+  listModels(): Promise<{ currentModel?: string; availableModels: BridgeModelOption[] }>;
+  selectModel(target: string): Promise<ModelSelectResult>;
 }
 
 const INPUT_SELECTORS = [
@@ -56,6 +70,122 @@ const NEW_CHAT_SELECTORS = [
   'a[aria-label*="新对话"]',
   'a[href="/app"]',
 ];
+
+export const MODEL_MENU_BUTTON_SELECTOR =
+  '[data-test-id="bard-mode-menu-button"], [data-testid="bard-mode-menu-button"]';
+
+const MODEL_OPTION_SELECTOR_GROUPS = [
+  '[data-test-id^="bard-mode-option-"], [data-testid^="bard-mode-option-"]',
+  '[role="menu"] [role="menuitemradio"], [role="listbox"] [role="menuitemradio"], [role="listbox"] [role="option"]',
+];
+
+const ICON_LIGATURE_TOKENS = new Set([
+  'check_small',
+  'check',
+  'keyboard_arrow_down',
+  'keyboard_arrow_right',
+  'expand_more',
+  'arrow_drop_down',
+  'lock',
+  'auto_awesome',
+]);
+
+const PROMO_BADGE_TOKENS = new Set(['新', 'new', 'beta']);
+
+function extractCleanSegments(root: HTMLElement): string[] {
+  const segments: string[] = [];
+  const walk = (node: Node): void => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      if (ICON_LIGATURE_TOKENS.has(text.toLowerCase())) return;
+      segments.push(text);
+      return;
+    }
+    if (!(node instanceof HTMLElement)) return;
+    if (node.getAttribute('aria-hidden') === 'true') return;
+    const tag = node.tagName.toUpperCase();
+    if (tag === 'MAT-ICON' || tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT') return;
+    const cls = typeof node.className === 'string' ? node.className : '';
+    if (/material-symbols|material-icons|google-symbols/i.test(cls)) return;
+    for (const child of node.childNodes) {
+      walk(child);
+    }
+  };
+  walk(root);
+  return segments;
+}
+
+function getVisibleModelOptionElements(): HTMLElement[] {
+  for (const sel of MODEL_OPTION_SELECTOR_GROUPS) {
+    const els = Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((el) =>
+      isVisible(el),
+    );
+    if (els.length > 0) return els;
+  }
+  return [];
+}
+
+function parseModelOption(el: HTMLElement, currentModel?: string): BridgeModelOption {
+  const id = el.getAttribute('data-test-id') || el.getAttribute('data-testid') || undefined;
+  const selected =
+    el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true';
+  const disabled = el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+
+  const rawSegments = extractCleanSegments(el);
+  const candidates = rawSegments.filter((seg) => !PROMO_BADGE_TOKENS.has(seg.toLowerCase()));
+
+  let name = '';
+  let nameIndex = -1;
+
+  if (candidates.length === 0) {
+    name = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() || id || 'Unknown';
+  } else if (selected && currentModel) {
+    const matchIdx = candidates.findIndex(
+      (seg) => seg.toLowerCase() === currentModel.toLowerCase(),
+    );
+    if (matchIdx >= 0) {
+      nameIndex = matchIdx;
+      name = candidates[matchIdx];
+    }
+  }
+
+  if (!name && candidates.length >= 2) {
+    const firstHasCjk = /[\u4e00-\u9fff]/.test(candidates[0]);
+    if (firstHasCjk) {
+      const latinIdx = candidates.findIndex(
+        (seg, idx) => idx > 0 && /^[A-Za-z0-9 ._-]+$/.test(seg),
+      );
+      if (latinIdx >= 0) {
+        nameIndex = latinIdx;
+        name = candidates[latinIdx];
+      }
+    }
+    if (!name) {
+      const last = candidates[candidates.length - 1];
+      if (candidates[0].includes(' ') && last.length <= 24 && !last.includes(' ')) {
+        nameIndex = candidates.length - 1;
+        name = last;
+      }
+    }
+  }
+
+  if (!name) {
+    nameIndex = 0;
+    name = candidates[0];
+  }
+
+  const descParts = candidates.filter((_, idx) => idx !== nameIndex);
+  const description = descParts.join(' ').trim() || undefined;
+
+  return {
+    ...(id ? { id } : {}),
+    name,
+    ...(description ? { description } : {}),
+    selected,
+    disabled,
+  };
+}
 
 function isVisible(el: Element | null): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;
@@ -451,5 +581,183 @@ export class GeminiWebAdapter implements SiteAdapter {
       }
     }
     return Boolean(this.getInputElement());
+  }
+
+  private getModelMenuButton(): HTMLElement | null {
+    const candidates = document.querySelectorAll(MODEL_MENU_BUTTON_SELECTOR);
+    for (const el of candidates) {
+      if (isVisible(el)) return el;
+    }
+    return null;
+  }
+
+  getCurrentModel(): string | undefined {
+    const btn = this.getModelMenuButton();
+    if (!btn) return undefined;
+    const aria = (btn.getAttribute('aria-label') ?? '').trim();
+    if (aria) {
+      const colonIdx = Math.max(aria.lastIndexOf('：'), aria.lastIndexOf(':'));
+      if (colonIdx >= 0) {
+        const extracted = aria.slice(colonIdx + 1).trim();
+        if (extracted) return extracted;
+      }
+    }
+    const label = extractCleanSegments(btn).join(' ').trim();
+    return label || undefined;
+  }
+
+  readVisibleModelOptions(): BridgeModelOption[] {
+    const currentModel = this.getCurrentModel();
+    return getVisibleModelOptionElements().map((el) => parseModelOption(el, currentModel));
+  }
+
+  private async openModelMenu(): Promise<{
+    btn: HTMLElement | null;
+    elements: HTMLElement[];
+    openedByUs: boolean;
+  }> {
+    const existing = getVisibleModelOptionElements();
+    if (existing.length > 0) {
+      return { btn: this.getModelMenuButton(), elements: existing, openedByUs: false };
+    }
+    const btn = this.getModelMenuButton();
+    if (!btn) {
+      return { btn: null, elements: [], openedByUs: false };
+    }
+    btn.click();
+    const deadline = Date.now() + 1200;
+    while (Date.now() < deadline) {
+      await new Promise((r) => window.setTimeout(r, 80));
+      const els = getVisibleModelOptionElements();
+      if (els.length > 0) {
+        return { btn, elements: els, openedByUs: true };
+      }
+    }
+    return { btn, elements: getVisibleModelOptionElements(), openedByUs: true };
+  }
+
+  private async closeModelMenu(btn: HTMLElement | null): Promise<void> {
+    const escInit: KeyboardEventInit = { key: 'Escape', code: 'Escape', bubbles: true };
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', escInit));
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', escInit));
+    await new Promise((r) => window.setTimeout(r, 120));
+    if (getVisibleModelOptionElements().length > 0 && btn && isVisible(btn)) {
+      btn.click();
+      await new Promise((r) => window.setTimeout(r, 100));
+    }
+  }
+
+  async listModels(): Promise<{ currentModel?: string; availableModels: BridgeModelOption[] }> {
+    const beforeCurrent = this.getCurrentModel();
+    const { btn, elements, openedByUs } = await this.openModelMenu();
+    const availableModels = elements.map((el) => parseModelOption(el, beforeCurrent));
+    if (openedByUs) {
+      await this.closeModelMenu(btn);
+    }
+    return {
+      currentModel: this.getCurrentModel() || beforeCurrent,
+      availableModels,
+    };
+  }
+
+  async selectModel(target: string): Promise<ModelSelectResult> {
+    const normalized = target.trim();
+    const beforeCurrent = this.getCurrentModel();
+    if (!normalized) {
+      return { ok: true, switched: false, currentModel: beforeCurrent };
+    }
+    const lowerTarget = normalized.toLowerCase();
+    if (beforeCurrent && beforeCurrent.toLowerCase() === lowerTarget) {
+      return { ok: true, switched: false, currentModel: beforeCurrent };
+    }
+
+    const { btn, elements, openedByUs } = await this.openModelMenu();
+    if (elements.length === 0) {
+      if (openedByUs) await this.closeModelMenu(btn);
+      return {
+        ok: false,
+        switched: false,
+        currentModel: beforeCurrent,
+        reason: '未找到模型菜单',
+      };
+    }
+
+    const availableModels = elements.map((el) => parseModelOption(el, beforeCurrent));
+    const findIndex = (): number => {
+      let idx = availableModels.findIndex((opt) => opt.id?.toLowerCase() === lowerTarget);
+      if (idx >= 0) return idx;
+      idx = availableModels.findIndex((opt) => opt.name.toLowerCase() === lowerTarget);
+      if (idx >= 0) return idx;
+      idx = availableModels.findIndex((opt) => {
+        const lowerName = opt.name.toLowerCase();
+        return lowerName.includes(lowerTarget) || lowerTarget.includes(lowerName);
+      });
+      if (idx >= 0) return idx;
+      return availableModels.findIndex((opt) =>
+        Boolean(opt.description && opt.description.toLowerCase().includes(lowerTarget)),
+      );
+    };
+
+    const matchIdx = findIndex();
+    if (matchIdx < 0) {
+      await this.closeModelMenu(btn);
+      return {
+        ok: false,
+        switched: false,
+        currentModel: this.getCurrentModel() || beforeCurrent,
+        availableModels,
+        reason: '未找到匹配的模型',
+      };
+    }
+
+    const matchedOpt = availableModels[matchIdx];
+    const matchedEl = elements[matchIdx];
+    if (matchedOpt.selected) {
+      await this.closeModelMenu(btn);
+      return {
+        ok: true,
+        switched: false,
+        currentModel: this.getCurrentModel() || matchedOpt.name,
+        availableModels,
+      };
+    }
+    if (matchedOpt.disabled) {
+      await this.closeModelMenu(btn);
+      return {
+        ok: false,
+        switched: false,
+        currentModel: this.getCurrentModel() || beforeCurrent,
+        availableModels,
+        reason: '目标模型当前不可用',
+      };
+    }
+
+    matchedEl.click();
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline) {
+      await new Promise((r) => window.setTimeout(r, 100));
+      const nowCurrent = this.getCurrentModel();
+      const menuClosed = getVisibleModelOptionElements().length === 0;
+      if (
+        menuClosed &&
+        (!beforeCurrent || nowCurrent !== beforeCurrent || matchedOpt.name.toLowerCase() === nowCurrent?.toLowerCase())
+      ) {
+        break;
+      }
+    }
+
+    const finalCurrent = this.getCurrentModel() || matchedOpt.name;
+    const updatedModels = availableModels.map((opt, idx) => ({
+      ...opt,
+      selected: idx === matchIdx,
+    }));
+    return {
+      ok: true,
+      switched: true,
+      currentModel: finalCurrent,
+      availableModels: updatedModels,
+    };
   }
 }

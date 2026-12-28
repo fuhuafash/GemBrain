@@ -109,8 +109,17 @@ async function callProxy<T>(
 }
 
 const server = createMcpServerFromBackend({
-  getStatus: async () => {
+  getStatus: async (opts) => {
     try {
+      if (opts?.refreshModels) {
+        await callProxy<BridgeJobResult>('/api/bridge/models', {
+          method: 'POST',
+          body: {},
+          timeoutMs: 20000,
+        }).catch((err) => {
+          console.error(`[gemini-web-mcp] Model refresh error: ${(err as Error).message}`);
+        });
+      }
       return await callProxy<BridgeStatus>('/api/bridge/status', { timeoutMs: 10000 });
     } catch (err) {
       console.error(`[gemini-web-mcp] Status check error: ${(err as Error).message}`);
@@ -129,6 +138,7 @@ const server = createMcpServerFromBackend({
         body: {
           prompt: opts.prompt,
           newChat: opts.newChat,
+          ...(opts.model ? { model: opts.model } : {}),
           timeoutMs,
         },
         timeoutMs: timeoutMs + 15000,

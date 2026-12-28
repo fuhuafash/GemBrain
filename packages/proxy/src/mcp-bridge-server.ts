@@ -4,8 +4,13 @@ import type { BridgeJobResult, BridgeStatus } from '@gemini-mcp/shared';
 import type { BridgeManager } from './bridge-manager.js';
 
 export interface BridgeToolBackend {
-  getStatus(): Promise<BridgeStatus>;
-  ask(options: { prompt: string; newChat?: boolean; timeoutMs?: number }): Promise<BridgeJobResult>;
+  getStatus(options?: { refreshModels?: boolean }): Promise<BridgeStatus>;
+  ask(options: {
+    prompt: string;
+    newChat?: boolean;
+    model?: string;
+    timeoutMs?: number;
+  }): Promise<BridgeJobResult>;
   newChat(timeoutMs?: number): Promise<BridgeJobResult>;
 }
 
@@ -13,10 +18,17 @@ export const BRIDGE_TOOLS = [
   {
     name: 'gemini_web_status',
     description:
-      'Check whether a Gemini Web browser tab (gemini.google.com) is currently connected and ready to receive prompts.',
+      'Check whether a Gemini Web browser tab (gemini.google.com) is currently connected and report currentModel and availableModels.',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: {
+        refreshModels: {
+          type: 'boolean',
+          description:
+            'If true, inspect the live Gemini Web model menu to refresh availableModels before returning status.',
+          default: false,
+        },
+      },
     },
   },
   {
@@ -34,6 +46,11 @@ export const BRIDGE_TOOLS = [
           type: 'boolean',
           description: 'If true, start a new Gemini Web conversation before sending the prompt.',
           default: false,
+        },
+        model: {
+          type: 'string',
+          description:
+            'Optional model name, keyword, or option id from gemini_web_status.availableModels. Omit to use the currently selected model. Falls back to the current model if unavailable.',
         },
         timeoutSec: {
           type: 'number',
@@ -68,7 +85,7 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
 
     if (req.params.name === 'gemini_web_status') {
-      const status = await backend.getStatus();
+      const status = await backend.getStatus({ refreshModels: Boolean(args.refreshModels) });
       return {
         content: [{ type: 'text', text: JSON.stringify(status, null, 2) }],
       };
@@ -77,11 +94,14 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
     if (req.params.name === 'gemini_web_ask') {
       const prompt = typeof args.prompt === 'string' ? args.prompt : '';
       const newChat = Boolean(args.newChat);
+      const model =
+        typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined;
       const timeoutSec =
         typeof args.timeoutSec === 'number' && args.timeoutSec > 0 ? args.timeoutSec : 180;
       const result = await backend.ask({
         prompt,
         newChat,
+        ...(model ? { model } : {}),
         timeoutMs: Math.min(timeoutSec, 600) * 1000,
       });
 
@@ -91,8 +111,14 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
           content: [{ type: 'text', text: result.error || 'Gemini Web request failed.' }],
         };
       }
+      const reply = result.reply ?? '';
       return {
-        content: [{ type: 'text', text: result.reply ?? '' }],
+        content: [
+          {
+            type: 'text',
+            text: result.modelWarning ? `[GemBridge] ${result.modelWarning}\n\n${reply}` : reply,
+          },
+        ],
       };
     }
 
@@ -120,7 +146,12 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
 
 export function createBridgeMcpServer(bridge: BridgeManager): Server {
   return createMcpServerFromBackend({
-    getStatus: async () => bridge.getStatus(),
+    getStatus: async (opts) => {
+      if (opts?.refreshModels) {
+        await bridge.enqueueListModels().catch(() => {});
+      }
+      return bridge.getStatus();
+    },
     ask: (opts) => bridge.enqueueAsk(opts),
     newChat: (timeoutMs) => bridge.enqueueNewChat(timeoutMs),
   });

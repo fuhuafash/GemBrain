@@ -2,6 +2,7 @@ import http from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type {
   BridgeJobResult,
+  BridgeModelOption,
   HealthResponse,
   ReconnectResponse,
   ReloadResponse,
@@ -81,6 +82,26 @@ function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
 
     req.on('error', reject);
   });
+}
+
+function sanitizeModelOptions(raw: unknown): BridgeModelOption[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: BridgeModelOption[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.name !== 'string' || !obj.name.trim()) continue;
+    out.push({
+      ...(typeof obj.id === 'string' && obj.id.trim() ? { id: obj.id.trim() } : {}),
+      name: obj.name.trim(),
+      ...(typeof obj.description === 'string' && obj.description.trim()
+        ? { description: obj.description.trim() }
+        : {}),
+      ...(typeof obj.selected === 'boolean' ? { selected: obj.selected } : {}),
+      ...(typeof obj.disabled === 'boolean' ? { disabled: obj.disabled } : {}),
+    });
+  }
+  return out;
 }
 
 function checkAuth(req: http.IncomingMessage, authToken?: string): boolean {
@@ -258,9 +279,16 @@ export function createProxyServer(
             title?: string;
             streaming?: boolean;
             hasDraft?: boolean;
+            currentModel?: string;
+            availableModels?: unknown;
             timeoutMs?: number;
           }>(req);
           const tabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : 'default';
+          const availableModels = sanitizeModelOptions(body.availableModels);
+          const currentModel =
+            typeof body.currentModel === 'string' && body.currentModel.trim()
+              ? body.currentModel.trim()
+              : undefined;
           const ac = new AbortController();
           const onClose = () => {
             if (!res.writableEnded) {
@@ -276,6 +304,8 @@ export function createProxyServer(
                 title: typeof body.title === 'string' ? body.title : '',
                 streaming: Boolean(body.streaming),
                 hasDraft: Boolean(body.hasDraft),
+                ...(currentModel ? { currentModel } : {}),
+                ...(availableModels !== undefined ? { availableModels } : {}),
               },
               typeof body.timeoutMs === 'number' ? body.timeoutMs : 20000,
               ac.signal,
@@ -311,13 +341,21 @@ export function createProxyServer(
           const body = await readJsonBody<{
             prompt?: string;
             newChat?: boolean;
+            model?: string;
             timeoutMs?: number;
           }>(req);
           const result = await bridge.enqueueAsk({
             prompt: typeof body.prompt === 'string' ? body.prompt : '',
             newChat: Boolean(body.newChat),
+            model: typeof body.model === 'string' ? body.model : undefined,
             timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
           });
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/bridge/models') {
+          const result = await bridge.enqueueListModels();
           sendJson(res, 200, result);
           return;
         }

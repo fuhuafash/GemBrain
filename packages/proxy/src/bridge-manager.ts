@@ -11,6 +11,7 @@ import type {
 const TAB_TTL_MS = 25000;
 const DEFAULT_ASK_TIMEOUT_MS = 180000;
 const DEFAULT_NEW_CHAT_TIMEOUT_MS = 30000;
+const DEFAULT_LIST_MODELS_TIMEOUT_MS = 15000;
 
 interface PendingJob {
   job: BridgeJob;
@@ -63,10 +64,18 @@ export class BridgeManager extends EventEmitter {
   getStatus(): BridgeStatus {
     this.pruneTabs();
     const current = this.activeJobs.values().next().value as PendingJob | undefined;
+    let latestTab: BridgeTabInfo | undefined;
+    for (const tab of this.tabs.values()) {
+      if (!latestTab || tab.lastSeenAt > latestTab.lastSeenAt) {
+        latestTab = tab;
+      }
+    }
     return {
       connected: this.tabs.size > 0,
       activeTabs: this.tabs.size,
       busy: Boolean(current),
+      ...(latestTab?.currentModel ? { currentModel: latestTab.currentModel } : {}),
+      ...(latestTab?.availableModels ? { availableModels: latestTab.availableModels } : {}),
       currentJobId: current?.job.id,
       currentPhase: current?.phase,
       lastJobSummary: this.lastJobSummary,
@@ -75,11 +84,25 @@ export class BridgeManager extends EventEmitter {
 
   private recordTab(info: Omit<BridgeTabInfo, 'lastSeenAt'>): void {
     const wasConnected = this.tabs.size > 0;
+    const prev = this.tabs.get(info.tabId);
+    const currentModel =
+      info.currentModel !== undefined && info.currentModel.trim()
+        ? info.currentModel.trim()
+        : prev?.currentModel;
+    const availableModels =
+      info.availableModels !== undefined ? info.availableModels : prev?.availableModels;
     this.tabs.set(info.tabId, {
       ...info,
+      ...(currentModel ? { currentModel } : {}),
+      ...(availableModels !== undefined ? { availableModels } : {}),
       lastSeenAt: Date.now(),
     });
-    if (!wasConnected) {
+    if (
+      !wasConnected ||
+      prev?.currentModel !== currentModel ||
+      (info.availableModels !== undefined &&
+        JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels))
+    ) {
       this.emitChange();
     }
   }
@@ -90,7 +113,12 @@ export class BridgeManager extends EventEmitter {
     const pending = this.activeJobs.get(job.id);
     if (!pending) return this.claimNextJob(tabId);
     pending.claimedBy = tabId;
-    pending.phase = job.type === 'new_chat' ? '正在新建对话…' : '正在发送给 Gemini…';
+    pending.phase =
+      job.type === 'new_chat'
+        ? '正在新建对话…'
+        : job.type === 'list_models'
+          ? '正在读取模型列表…'
+          : '正在发送给 Gemini…';
     this.emitChange();
     return job;
   }
@@ -214,6 +242,7 @@ export class BridgeManager extends EventEmitter {
   enqueueAsk(options: {
     prompt: string;
     newChat?: boolean;
+    model?: string;
     timeoutMs?: number;
   }): Promise<BridgeJobResult> {
     const prompt = options.prompt.trim();
@@ -224,11 +253,13 @@ export class BridgeManager extends EventEmitter {
         durationMs: 0,
       });
     }
+    const model = options.model?.trim() || undefined;
     const job: BridgeJob = {
       id: `job_${randomUUID().slice(0, 8)}`,
       type: 'ask',
       prompt,
       newChat: Boolean(options.newChat),
+      ...(model ? { model } : {}),
       timeoutMs: Math.max(5000, options.timeoutMs ?? DEFAULT_ASK_TIMEOUT_MS),
       createdAt: Date.now(),
     };
@@ -239,6 +270,16 @@ export class BridgeManager extends EventEmitter {
     const job: BridgeJob = {
       id: `job_${randomUUID().slice(0, 8)}`,
       type: 'new_chat',
+      timeoutMs: Math.max(5000, timeoutMs),
+      createdAt: Date.now(),
+    };
+    return this.enqueue(job);
+  }
+
+  enqueueListModels(timeoutMs = DEFAULT_LIST_MODELS_TIMEOUT_MS): Promise<BridgeJobResult> {
+    const job: BridgeJob = {
+      id: `job_${randomUUID().slice(0, 8)}`,
+      type: 'list_models',
       timeoutMs: Math.max(5000, timeoutMs),
       createdAt: Date.now(),
     };
@@ -265,7 +306,15 @@ export class BridgeManager extends EventEmitter {
     this.queue = this.queue.filter((q) => q.id !== jobId);
     if (pending.claimedBy) {
       const tab = this.tabs.get(pending.claimedBy);
-      if (tab) tab.lastSeenAt = Date.now();
+      if (tab) {
+        tab.lastSeenAt = Date.now();
+        if (typeof rawResult.currentModel === 'string' && rawResult.currentModel.trim()) {
+          tab.currentModel = rawResult.currentModel.trim();
+        }
+        if (Array.isArray(rawResult.availableModels)) {
+          tab.availableModels = rawResult.availableModels;
+        }
+      }
     }
 
     const durationMs =
@@ -276,16 +325,27 @@ export class BridgeManager extends EventEmitter {
       ok: Boolean(rawResult.ok),
       reply: rawResult.reply,
       error: rawResult.error,
+      ...(typeof rawResult.currentModel === 'string' && rawResult.currentModel.trim()
+        ? { currentModel: rawResult.currentModel.trim() }
+        : {}),
+      ...(Array.isArray(rawResult.availableModels)
+        ? { availableModels: rawResult.availableModels }
+        : {}),
+      ...(typeof rawResult.modelWarning === 'string' && rawResult.modelWarning.trim()
+        ? { modelWarning: rawResult.modelWarning.trim() }
+        : {}),
       durationMs,
     };
 
-    const previewSource = result.ok ? (result.reply ?? 'Done') : (result.error ?? 'Error');
-    this.lastJobSummary = {
-      ok: result.ok,
-      durationMs,
-      finishedAt: Date.now(),
-      preview: previewSource.replace(/\s+/g, ' ').trim().slice(0, 80),
-    };
+    if (pending.job.type !== 'list_models') {
+      const previewSource = result.ok ? (result.reply ?? 'Done') : (result.error ?? 'Error');
+      this.lastJobSummary = {
+        ok: result.ok,
+        durationMs,
+        finishedAt: Date.now(),
+        preview: previewSource.replace(/\s+/g, ' ').trim().slice(0, 80),
+      };
+    }
     this.emitChange();
     pending.resolve(result);
     return true;

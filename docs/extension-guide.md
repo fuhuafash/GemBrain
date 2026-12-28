@@ -23,6 +23,10 @@ export interface SiteAdapter {
   extractCodeBlocks(responseEl: HTMLElement): ExtractedCodeBlock[];
   extractResponseMarkdown(responseEl: HTMLElement): string;
   startNewChat(): Promise<boolean>;
+  getCurrentModel(): string | undefined;
+  readVisibleModelOptions(): BridgeModelOption[];
+  listModels(): Promise<{ currentModel?: string; availableModels: BridgeModelOption[] }>;
+  selectModel(target: string): Promise<ModelSelectResult>;
 }
 ```
 
@@ -40,6 +44,10 @@ Gemini Web 改版时，只需集中检查 `gemini-adapter.ts` 顶部的 4 组选
 - 回复容器：`<section data-test-id="model-response" data-turn-status="settled">`
 - 回复正文容器：`<div data-model-response-turn-id="r_...">`
 - 用户提问容器：`<section data-test-id="user-query">`（内含 `[data-testid="user-prompt-content"]`）
+- 模型切换按钮：`[data-test-id="bard-mode-menu-button"]`（`aria-label` 形如 `已选模型：Helium`）
+- 模型选项：`[data-test-id^="bard-mode-option-"]`（`role="menuitemradio"`，`aria-checked="true"|"false"`）
+
+模型切换采用零硬编码设计：`getCurrentModel()` 实时读取当前模型，`listModels()` 与 `selectModel()` 在运行时抓取下拉菜单选项、描述与可用状态；匹配失败或目标不可用时自动降级使用当前模型并附带 `modelWarning`。
 
 `getResponses()` 与 `isStreaming()` 已优先匹配上述新属性（并保留旧版 `model-response` / `message-content` 兼容兜底）。
 

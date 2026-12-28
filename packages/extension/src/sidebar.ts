@@ -496,6 +496,7 @@ export class Sidebar {
   private errorBanner: HTMLDivElement;
   private bridgeMain: HTMLDivElement;
   private bridgeSub: HTMLDivElement;
+  private modelBadge: HTMLSpanElement;
   private segButtons: Map<AutomationMode, HTMLButtonElement> = new Map();
   private collapseInput: HTMLInputElement;
   private toolsBadge: HTMLSpanElement;
@@ -558,11 +559,8 @@ export class Sidebar {
     const refreshBtn = this.makeCircleBtn('↻', '刷新状态', () => {
       void this.callbacks.onRefresh();
     });
-    const reloadBtn = this.makeCircleBtn('⟳', '重载配置', () => {
-      void this.callbacks.onReloadProxy();
-    });
     const closeBtn = this.makeCircleBtn('✕', '收起面板', () => this.setOpen(false));
-    headerBtns.append(refreshBtn, reloadBtn, closeBtn);
+    headerBtns.append(refreshBtn, closeBtn);
     header.append(brand, headerBtns);
 
     // Scrollable cards.
@@ -579,7 +577,12 @@ export class Sidebar {
     bridgeCard.className = 'card';
     const bridgeTitle = document.createElement('div');
     bridgeTitle.className = 'card-title';
-    bridgeTitle.textContent = '反重力联动';
+    const bridgeLabel = document.createElement('span');
+    bridgeLabel.textContent = '反重力联动';
+    this.modelBadge = document.createElement('span');
+    this.modelBadge.className = 'meta-pill';
+    this.modelBadge.hidden = true;
+    bridgeTitle.append(bridgeLabel, this.modelBadge);
     const bridgeRow = document.createElement('div');
     bridgeRow.className = 'bridge-row';
     const bridgeTextWrap = document.createElement('div');
@@ -720,7 +723,13 @@ export class Sidebar {
         })
         .then(() => this.callbacks.onRefresh());
     });
-    saveRow.appendChild(saveBtn);
+    const reloadBtn = document.createElement('button');
+    reloadBtn.className = 'btn';
+    reloadBtn.textContent = '重载配置';
+    reloadBtn.addEventListener('click', () => {
+      void this.callbacks.onReloadProxy();
+    });
+    saveRow.append(saveBtn, reloadBtn);
 
     advDetails.append(
       advSummary,
@@ -862,6 +871,14 @@ export class Sidebar {
   private updatePillAndBridge(): void {
     const online = this.currentStatus !== null && this.currentError === null;
     const bridge: BridgeStatus | undefined = this.currentStatus?.bridge;
+    const currentModel = online ? bridge?.currentModel?.trim() : '';
+    if (currentModel) {
+      this.modelBadge.textContent = currentModel;
+      this.modelBadge.hidden = false;
+    } else {
+      this.modelBadge.textContent = '';
+      this.modelBadge.hidden = true;
+    }
     const activePhase = this.localBridgeActivity || (bridge?.busy ? bridge.currentPhase : null);
 
     if (activePhase) {

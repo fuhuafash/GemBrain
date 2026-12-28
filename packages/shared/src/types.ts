@@ -72,22 +72,33 @@ export interface ToolCallResult {
   error?: string;
 }
 
+export interface BridgeModelOption {
+  id?: string;
+  name: string;
+  description?: string;
+  selected?: boolean;
+  disabled?: boolean;
+}
+
 export interface BridgeTabInfo {
   tabId: string;
   url: string;
   title: string;
   streaming: boolean;
   hasDraft: boolean;
+  currentModel?: string;
+  availableModels?: BridgeModelOption[];
   lastSeenAt: number;
 }
 
-export type BridgeJobType = 'ask' | 'new_chat';
+export type BridgeJobType = 'ask' | 'new_chat' | 'list_models';
 
 export interface BridgeJob {
   id: string;
   type: BridgeJobType;
   prompt?: string;
   newChat?: boolean;
+  model?: string;
   timeoutMs: number;
   createdAt: number;
 }
@@ -96,6 +107,9 @@ export interface BridgeJobResult {
   ok: boolean;
   reply?: string;
   error?: string;
+  currentModel?: string;
+  availableModels?: BridgeModelOption[];
+  modelWarning?: string;
   durationMs: number;
 }
 
@@ -110,6 +124,8 @@ export interface BridgeStatus {
   connected: boolean;
   activeTabs: number;
   busy: boolean;
+  currentModel?: string;
+  availableModels?: BridgeModelOption[];
   currentJobId?: string;
   currentPhase?: string;
   lastJobSummary?: BridgeLastJobSummary;
