@@ -28,11 +28,11 @@ async function checkHealth(): Promise<void> {
     const h = res.data;
     statsEl.textContent = '';
     const line1 = document.createElement('div');
-    line1.textContent = `反重力桥接: ${h.bridgeConnected ? '已接入 Gemini 标签页' : '等待打开 Gemini 网页'}`;
+    line1.textContent = `反重力联动：${h.bridgeConnected ? '已就绪' : '等待打开 Gemini 网页'}`;
     const line2 = document.createElement('div');
-    line2.textContent = `已同步 MCP 服务: ${h.connectedServers}/${h.totalServers}`;
+    line2.textContent = `已连接 MCP 服务：${h.connectedServers}`;
     const line3 = document.createElement('div');
-    line3.textContent = `可用工具: ${h.toolCount}`;
+    line3.textContent = `可用工具：${h.toolCount}`;
     statsEl.append(line1, line2, line3);
   } else {
     dotEl.className = 'dot';
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
 
   saveBtn.addEventListener('click', () => {
     void saveSettings({ proxyUrl: urlInput.value }).then(async () => {
-      showToast('已保存地址');
+      showToast('已保存');
       await checkHealth();
     });
   });

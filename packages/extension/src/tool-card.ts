@@ -247,7 +247,7 @@ export class ToolCard {
     if (call.serverName) {
       const serverSpan = document.createElement('span');
       serverSpan.className = 'server-dim';
-      serverSpan.textContent = `${call.serverName} / `;
+      serverSpan.textContent = `${call.serverName} `;
       toolLabel.append(serverSpan, document.createTextNode(call.toolName));
     } else {
       toolLabel.textContent = call.toolName;
@@ -409,7 +409,7 @@ export class ToolCard {
         this.lastResult = res;
         const ok = res.ok && !res.isError;
         this.resultPre.textContent = ok
-          ? res.content || '（无输出）'
+          ? res.content || '无输出'
           : res.error || res.content || '未知错误';
         this.resultSection.hidden = false;
         this.setVisualState(

@@ -29,6 +29,7 @@ const INPUT_SELECTORS = [
 const SEND_BUTTON_SELECTORS = [
   'button.send-button',
   'button[data-test-id="send-button"]',
+  'button[data-testid="send-button"]',
   'button[aria-label*="Send" i]',
   'button[aria-label*="发送"]',
   'button[aria-label*="提交"]',
@@ -45,10 +46,14 @@ const STOP_BUTTON_SELECTORS = [
 
 const NEW_CHAT_SELECTORS = [
   '[data-test-id="new-chat-button"]',
+  '[data-testid="new-chat-button"]',
+  '[data-test-id*="new-chat"]',
+  '[data-testid*="new-chat"]',
   'button[aria-label*="New chat" i]',
   'button[aria-label*="新对话"]',
   'button[aria-label*="发起新对话"]',
   'a[aria-label*="New chat" i]',
+  'a[aria-label*="新对话"]',
   'a[href="/app"]',
 ];
 
@@ -114,6 +119,7 @@ function nodeToMarkdown(node: Node): string {
     node.id === 'gemini-mcp-root' ||
     node.tagName === 'MODEL-THOUGHTS' ||
     node.getAttribute('data-test-id') === 'thoughts-content' ||
+    node.getAttribute('data-testid') === 'thoughts-content' ||
     node.tagName === 'BUTTON' ||
     node.tagName === 'STYLE' ||
     node.tagName === 'SCRIPT' ||
@@ -316,6 +322,21 @@ export class GeminiWebAdapter implements SiteAdapter {
   }
 
   isStreaming(): boolean {
+    // 2026 Gemini Web exposes native turn status on response sections (e.g. data-turn-status="settled").
+    const statusNodes = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-test-id="model-response"][data-turn-status], [data-testid="model-response"][data-turn-status]',
+      ),
+    ).filter((el) => el.isConnected);
+    if (statusNodes.length > 0) {
+      const latestStatus = (statusNodes[statusNodes.length - 1].getAttribute('data-turn-status') ?? '')
+        .trim()
+        .toLowerCase();
+      if (latestStatus && latestStatus !== 'settled' && latestStatus !== 'complete' && latestStatus !== 'completed') {
+        return true;
+      }
+    }
+
     for (const sel of STOP_BUTTON_SELECTORS) {
       const nodes = document.querySelectorAll(sel);
       for (const node of nodes) {
@@ -329,6 +350,8 @@ export class GeminiWebAdapter implements SiteAdapter {
 
   getResponses(): HTMLElement[] {
     const groups = [
+      'section[data-test-id="model-response"], [data-test-id="model-response"], [data-testid="model-response"]',
+      '[data-model-response-turn-id]',
       'model-response',
       'message-content',
       '.model-response-text, .response-content',
@@ -376,17 +399,22 @@ export class GeminiWebAdapter implements SiteAdapter {
   extractResponseMarkdown(responseEl: HTMLElement): string {
     const hasText = (el: HTMLElement | null | undefined): el is HTMLElement =>
       Boolean(el && (el.textContent ?? '').trim().length > 0);
+    const notThought = (el: HTMLElement): boolean =>
+      !el.closest('model-thoughts, [data-test-id="thoughts-content"], [data-testid="thoughts-content"]');
 
     const contentMarkdown = Array.from(
       responseEl.querySelectorAll<HTMLElement>('message-content .markdown'),
-    ).find((el) => !el.closest('model-thoughts') && hasText(el));
+    ).find((el) => notThought(el) && hasText(el));
     const contentRoot = Array.from(
       responseEl.querySelectorAll<HTMLElement>('message-content'),
-    ).find((el) => !el.closest('model-thoughts') && hasText(el));
+    ).find((el) => notThought(el) && hasText(el));
+    const turnRoot = Array.from(
+      responseEl.querySelectorAll<HTMLElement>('[data-model-response-turn-id]'),
+    ).find((el) => notThought(el) && hasText(el));
     const nonThoughtMarkdown = Array.from(
       responseEl.querySelectorAll<HTMLElement>('.markdown'),
-    ).find((el) => !el.closest('model-thoughts') && hasText(el));
-    const root = contentMarkdown || contentRoot || nonThoughtMarkdown || responseEl;
+    ).find((el) => notThought(el) && hasText(el));
+    const root = contentMarkdown || contentRoot || turnRoot || nonThoughtMarkdown || responseEl;
 
     const md = childrenToMarkdown(root)
       .replace(/[ \t]+\n/g, '\n')

@@ -39,19 +39,26 @@ async function proxyFetch<T>(
     }
 
     if (!res.ok) {
+      if (res.status === 401) {
+        return {
+          ok: false,
+          error: '鉴权失败，请检查高级设置中的访问令牌',
+          status: res.status,
+        };
+      }
       const errMsg =
         parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
           ? parsed.error
-          : `HTTP ${res.status}: ${res.statusText || text.slice(0, 200)}`;
+          : `请求失败 HTTP ${res.status}`;
       return { ok: false, error: errMsg, status: res.status };
     }
 
     return { ok: true, data: parsed as T };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    console.debug('[GemBridge] Proxy request failed', baseUrl, path, err);
     return {
       ok: false,
-      error: `无法连接本地服务 (${baseUrl}): ${message}`,
+      error: '无法连接本地服务，请确认服务已启动',
     };
   }
 }

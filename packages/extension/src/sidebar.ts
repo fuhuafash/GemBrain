@@ -56,6 +56,9 @@ const UI_STYLES = `
 * {
   box-sizing: border-box;
 }
+[hidden] {
+  display: none !important;
+}
 
 /* Dynamic Pill */
 .pill {
@@ -475,12 +478,11 @@ input.text-input:focus {
 }
 
 .toast {
-  padding: 7px 14px 10px;
+  padding: 8px 14px 11px;
   font-size: 11px;
   color: var(--text-secondary);
   text-align: center;
   border-top: 0.5px solid var(--separator);
-  min-height: 29px;
 }
 `;
 
@@ -577,16 +579,16 @@ export class Sidebar {
     bridgeCard.className = 'card';
     const bridgeTitle = document.createElement('div');
     bridgeTitle.className = 'card-title';
-    bridgeTitle.textContent = '反重力联动 (Antigravity)';
+    bridgeTitle.textContent = '反重力联动';
     const bridgeRow = document.createElement('div');
     bridgeRow.className = 'bridge-row';
     const bridgeTextWrap = document.createElement('div');
     this.bridgeMain = document.createElement('div');
     this.bridgeMain.className = 'bridge-main';
-    this.bridgeMain.textContent = '等待连接本地桥接服务…';
+    this.bridgeMain.textContent = '等待连接…';
     this.bridgeSub = document.createElement('div');
     this.bridgeSub.className = 'bridge-sub';
-    this.bridgeSub.textContent = '反重力可直接调用 gemini_web_ask';
+    this.bridgeSub.textContent = '连接后可自动响应反重力提问';
     bridgeTextWrap.append(this.bridgeMain, this.bridgeSub);
 
     const newChatBtn = document.createElement('button');
@@ -604,7 +606,7 @@ export class Sidebar {
     autoCard.className = 'card';
     const autoTitle = document.createElement('div');
     autoTitle.className = 'card-title';
-    autoTitle.textContent = '自动化模式';
+    autoTitle.textContent = '自动化';
 
     const segmented = document.createElement('div');
     segmented.className = 'segmented';
@@ -655,7 +657,7 @@ export class Sidebar {
     const serversTitle = document.createElement('div');
     serversTitle.className = 'card-title';
     const sLabel = document.createElement('span');
-    sLabel.textContent = '已同步的 MCP 工具';
+    sLabel.textContent = 'MCP 工具';
     this.toolsBadge = document.createElement('span');
     this.toolsBadge.className = 'meta-pill';
     this.toolsBadge.textContent = '0';
@@ -670,14 +672,14 @@ export class Sidebar {
     const advDetails = document.createElement('details');
     advDetails.className = 'advanced';
     const advSummary = document.createElement('summary');
-    advSummary.textContent = '连接与高级设置';
+    advSummary.textContent = '高级设置';
     const chevron = document.createElement('span');
     chevron.textContent = '▾';
     advSummary.appendChild(chevron);
 
     const urlLabel = document.createElement('label');
     urlLabel.className = 'field-label';
-    urlLabel.textContent = '本地服务地址';
+    urlLabel.textContent = '服务地址';
     this.proxyUrlInput = document.createElement('input');
     this.proxyUrlInput.className = 'text-input';
     this.proxyUrlInput.type = 'text';
@@ -686,16 +688,16 @@ export class Sidebar {
 
     const tokenLabel = document.createElement('label');
     tokenLabel.className = 'field-label';
-    tokenLabel.textContent = 'Bearer Token（可选）';
+    tokenLabel.textContent = '访问令牌';
     this.authTokenInput = document.createElement('input');
     this.authTokenInput.className = 'text-input';
     this.authTokenInput.type = 'password';
     this.authTokenInput.value = initialSettings.authToken;
-    this.authTokenInput.placeholder = '留空表示无鉴权';
+    this.authTokenInput.placeholder = '留空则不校验';
 
     const maxLabel = document.createElement('label');
     maxLabel.className = 'field-label';
-    maxLabel.textContent = '单轮回填最大字符数';
+    maxLabel.textContent = '最大回填字符数';
     this.maxCharsInput = document.createElement('input');
     this.maxCharsInput.className = 'text-input';
     this.maxCharsInput.type = 'number';
@@ -791,7 +793,7 @@ export class Sidebar {
   }
 
   private getIdleToastText(): string {
-    return `当前模式：${this.getModeLabel()}（草稿防覆盖已开启）`;
+    return `当前模式：${this.getModeLabel()}`;
   }
 
   private syncModeVisual(): void {
@@ -807,6 +809,7 @@ export class Sidebar {
 
   showToast(message: string, durationMs = 3200): void {
     this.toastEl.textContent = message;
+    this.toastEl.hidden = false;
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     if (durationMs > 0) {
       this.toastTimer = window.setTimeout(() => {
@@ -842,9 +845,7 @@ export class Sidebar {
     this.statusChip.textContent = online ? '已连接' : '未连接';
 
     const enabledCount = this.getEnabledToolCount();
-    this.toolsBadge.textContent = online
-      ? `${enabledCount}/${status.tools.length}`
-      : '0';
+    this.toolsBadge.textContent = online ? String(enabledCount) : '0';
 
     if (error) {
       this.errorBanner.hidden = false;
@@ -868,7 +869,7 @@ export class Sidebar {
       this.pillDot.className = 'dot busy';
       this.pillText.textContent = activePhase;
       this.bridgeMain.textContent = activePhase;
-      this.bridgeSub.textContent = '完成后将自动回传给反重力';
+      this.bridgeSub.textContent = '回复完成后将自动回传';
       return;
     }
 
@@ -876,8 +877,8 @@ export class Sidebar {
     if (!online) {
       this.pillDot.className = 'dot';
       this.pillText.textContent = 'GemBridge 未连接';
-      this.bridgeMain.textContent = '未连接本地服务';
-      this.bridgeSub.textContent = '双击 start-gemini-mcp.cmd 或在反重力触发调用';
+      this.bridgeMain.textContent = '服务未启动';
+      this.bridgeSub.textContent = '在反重力发起调用后将自动启动';
       return;
     }
 
@@ -885,14 +886,14 @@ export class Sidebar {
     this.pillDot.className = 'dot ok';
     this.pillText.textContent = `GemBridge ${modeLabel}`;
 
-    this.bridgeMain.textContent = '已就绪，等待反重力调用';
+    this.bridgeMain.textContent = '已就绪';
     if (bridge?.lastJobSummary) {
       const sec = (bridge.lastJobSummary.durationMs / 1000).toFixed(1);
       this.bridgeSub.textContent = bridge.lastJobSummary.ok
-        ? `上次已回传（${sec}s）`
-        : `上次失败：${bridge.lastJobSummary.preview ?? ''}`;
+        ? `上次响应 ${sec}s`
+        : `上次失败：${bridge.lastJobSummary.preview ?? '请求失败'}`;
     } else {
-      this.bridgeSub.textContent = '支持 gemini_web_ask / new_chat / status';
+      this.bridgeSub.textContent = '等待反重力发起请求';
     }
   }
 
@@ -907,7 +908,7 @@ export class Sidebar {
     if (!this.currentStatus) {
       const msg = document.createElement('div');
       msg.className = 'bridge-sub';
-      msg.textContent = '连接本地服务后将自动同步反重力 MCP 工具。';
+      msg.textContent = '连接后显示已同步的工具';
       this.serversContainer.appendChild(msg);
       return;
     }
@@ -915,7 +916,7 @@ export class Sidebar {
     if (this.currentStatus.servers.length === 0) {
       const msg = document.createElement('div');
       msg.className = 'bridge-sub';
-      msg.textContent = '当前未发现外部 MCP 服务（反重力 → Gemini 桥接已可用）。';
+      msg.textContent = '暂无外部工具';
       this.serversContainer.appendChild(msg);
       return;
     }

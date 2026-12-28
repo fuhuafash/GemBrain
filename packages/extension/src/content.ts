@@ -93,18 +93,18 @@ async function init(): Promise<void> {
   const insertResultText = (text: string, submitAfter: boolean): boolean => {
     const inserted = adapter.insertText(text, 'append');
     if (!inserted) {
-      sidebar.showToast('未找到 Gemini 输入框，请手动复制。', 4000);
+      sidebar.showToast('未找到输入框，请手动复制', 4000);
       return false;
     }
     if (submitAfter) {
       window.setTimeout(() => {
         const sent = adapter.submit();
         if (!sent) {
-          sidebar.showToast('结果已填入，请手动点击发送。', 4000);
+          sidebar.showToast('结果已填入，请手动发送', 4000);
         }
       }, 160);
     } else {
-      sidebar.showToast('结果已填入输入框。');
+      sidebar.showToast('结果已填入输入框');
     }
     return true;
   };
@@ -152,7 +152,7 @@ async function init(): Promise<void> {
     if (res.ok) {
       latestStatus = res.data.status;
       sidebar.updateStatus(res.data.status, null);
-      sidebar.showToast(`已重载（${res.data.status.tools.length} 个工具）`);
+      sidebar.showToast(`已重载，${res.data.status.tools.length} 个工具可用`);
     } else {
       sidebar.showToast(`重载失败: ${res.error}`, 4500);
     }
@@ -180,12 +180,12 @@ async function init(): Promise<void> {
     onInjectPrompt: () => {
       const tools = getEnabledTools();
       if (tools.length === 0) {
-        sidebar.showToast('没有已启用的工具可注入。', 4000);
+        sidebar.showToast('暂无已启用的工具', 4000);
         return;
       }
       const prompt = buildSystemPrompt(tools);
       const ok = adapter.insertText(prompt, 'append');
-      sidebar.showToast(ok ? `已注入 ${tools.length} 个工具` : '未找到 Gemini 输入框');
+      sidebar.showToast(ok ? `已注入 ${tools.length} 个工具` : '未找到输入框');
     },
     onCopyPrompt: () => {
       const tools = getEnabledTools();
@@ -286,7 +286,7 @@ async function init(): Promise<void> {
     const combined = formatBatchToolResults(results, settings.maxOutputChars);
 
     if (adapter.getDraftText().length > 0) {
-      sidebar.showToast('检测到输入草稿，已跳过自动回填。', 5500);
+      sidebar.showToast('输入框有草稿，已跳过自动回填', 5000);
       return;
     }
 
@@ -500,9 +500,13 @@ async function init(): Promise<void> {
       const partial = adapter.extractResponseMarkdown(fallbackEl);
       if (partial) return partial;
     }
-    throw new Error(
-      `等待 Gemini 回复超时（responses=${finalResponses.length}, streaming=${adapter.isStreaming()}, targetConnected=${Boolean(targetEl?.isConnected)}, textLen=${lastText.length}）。`,
-    );
+    console.warn('[GemBridge] Reply timeout', {
+      responses: finalResponses.length,
+      streaming: adapter.isStreaming(),
+      targetConnected: Boolean(targetEl?.isConnected),
+      textLen: lastText.length,
+    });
+    throw new Error('等待 Gemini 回复超时');
   };
 
   const handleBridgeJob = async (job: BridgeJob): Promise<BridgeJobResult> => {
@@ -514,11 +518,11 @@ async function init(): Promise<void> {
         const ok = await adapter.startNewChat();
         return ok
           ? { ok: true, reply: 'New chat opened.', durationMs: Date.now() - startedAt }
-          : { ok: false, error: '未找到 Gemini 新对话按钮。', durationMs: Date.now() - startedAt };
+          : { ok: false, error: '未找到新对话按钮', durationMs: Date.now() - startedAt };
       }
 
       if (!job.prompt?.trim()) {
-        return { ok: false, error: '收到的 prompt 为空。', durationMs: Date.now() - startedAt };
+        return { ok: false, error: '提问内容为空', durationMs: Date.now() - startedAt };
       }
 
       if (job.newChat) {
@@ -527,7 +531,7 @@ async function init(): Promise<void> {
         if (!opened && adapter.getResponses().length > 0) {
           return {
             ok: false,
-            error: '未能开启新对话，已取消在当前对话中继续提问。',
+            error: '未能开启新对话，已取消本次提问',
             durationMs: Date.now() - startedAt,
           };
         }
@@ -535,7 +539,7 @@ async function init(): Promise<void> {
       } else if (adapter.getDraftText().length > 0) {
         return {
           ok: false,
-          error: 'Gemini 输入框当前有未发送的草稿，已取消自动覆盖。请先清空或发送草稿，或让反重力传 newChat: true。',
+          error: '输入框有未发送内容，已跳过自动填入',
           durationMs: Date.now() - startedAt,
         };
       }
@@ -545,12 +549,12 @@ async function init(): Promise<void> {
       const beforeLastEl = beforeCount > 0 ? beforeResponses[beforeCount - 1] : null;
       const beforeLastText = beforeLastEl ? (beforeLastEl.textContent ?? '').trim() : '';
 
-      await reportProgress(job.id, '正在向 Gemini 提问…');
+      await reportProgress(job.id, '正在发送提问…');
       const inserted = adapter.insertText(job.prompt, 'replace');
       if (!inserted) {
         return {
           ok: false,
-          error: '未找到 Gemini 输入框。请确认页面已完全加载并登录。',
+          error: '未找到输入框，请确认页面已加载完成',
           durationMs: Date.now() - startedAt,
         };
       }
@@ -560,7 +564,7 @@ async function init(): Promise<void> {
       if (!sent) {
         return {
           ok: false,
-          error: '未能点击 Gemini 发送按钮。',
+          error: '未能触发发送，请刷新页面后重试',
           durationMs: Date.now() - startedAt,
         };
       }
@@ -628,7 +632,7 @@ async function init(): Promise<void> {
           continue;
         }
 
-        sidebar.setBridgeActivity(job.type === 'new_chat' ? '反重力请求新对话…' : '反重力请求中…');
+        sidebar.setBridgeActivity(job.type === 'new_chat' ? '正在开启新对话…' : '正在处理请求…');
         const result = await handleBridgeJob(job);
         await sendProxyRequest({
           type: 'BRIDGE_COMPLETE',
@@ -638,8 +642,8 @@ async function init(): Promise<void> {
         sidebar.setBridgeActivity(null);
         sidebar.showToast(
           result.ok
-            ? `✓ 已回传给反重力（${(result.durationMs / 1000).toFixed(1)}s）`
-            : `反重力任务失败: ${result.error ?? ''}`,
+            ? `已完成 ${(result.durationMs / 1000).toFixed(1)}s`
+            : `${result.error ?? '请求失败'}`,
           4000,
         );
         void refreshStatus();

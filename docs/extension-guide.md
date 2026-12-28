@@ -33,6 +33,16 @@ Gemini Web 改版时，只需集中检查 `gemini-adapter.ts` 顶部的 4 组选
 - `STOP_BUTTON_SELECTORS`：停止生成按钮（用于判定 `isStreaming()`）
 - `NEW_CHAT_SELECTORS`：新对话按钮（当前已处于空对话且无草稿时直接返回 `true`）
 
+### 2026 版 Gemini Web DOM 结构要点
+
+当前 `gemini.google.com` 已从旧版 Angular `<model-response>` 迁移到 React/StyleX 结构，且混用 `data-test-id` 与 `data-testid`：
+
+- 回复容器：`<section data-test-id="model-response" data-turn-status="settled">`
+- 回复正文容器：`<div data-model-response-turn-id="r_...">`
+- 用户提问容器：`<section data-test-id="user-query">`（内含 `[data-testid="user-prompt-content"]`）
+
+`getResponses()` 与 `isStreaming()` 已优先匹配上述新属性（并保留旧版 `model-response` / `message-content` 兼容兜底）。
+
 ### 新增其他网页 AI 平台（如 Google AI Studio）
 
 1. 在 `packages/extension/src/` 新增适配器文件实现 `SiteAdapter`。
