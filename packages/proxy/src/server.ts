@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type {
   BridgeJobResult,
@@ -13,7 +16,20 @@ import type { BridgeManager } from './bridge-manager.js';
 import { createBridgeMcpServer } from './mcp-bridge-server.js';
 import type { McpManager } from './mcp-manager.js';
 
-const VERSION = '0.2.0';
+function readBuildVersion(): string {
+  try {
+    const versionPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'version.json');
+    const parsed = JSON.parse(fs.readFileSync(versionPath, 'utf-8')) as { version?: unknown };
+    if (typeof parsed.version === 'string' && parsed.version.trim()) {
+      return parsed.version.trim();
+    }
+  } catch {
+    // Fall back to default version when version.json is unavailable.
+  }
+  return '0.1.0';
+}
+
+const VERSION = readBuildVersion();
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const SSE_HEARTBEAT_MS = 25000;
 

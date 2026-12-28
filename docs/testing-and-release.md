@@ -23,7 +23,7 @@ npm test
     - 反重力 MCP Client → `/mcp` → `BridgeManager` → 模拟扩展长轮询端到端链路
     - `loadMergedConfig` 自动同步反重力配置、`serverUrl` 兼容与自递归过滤
     - `setup-antigravity.mjs` 原生插件安装/卸载与 `rules/GemBridge.md` 体积检查
-    - `setup-antigravity.mjs --check` 识别未安装、内容过期与更新后的最新状态
+    - `setup-antigravity.mjs --check` 识别未安装、版本过期与更新后的最新状态
     - `setup-antigravity.mjs --legacy-mcp` 合并与 `.bak` 备份
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起

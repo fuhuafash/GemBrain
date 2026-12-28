@@ -17,6 +17,14 @@ const PLUGIN_TEXT_FILES = [
   path.join('skills', 'gemini-advisor', 'SKILL.md'),
 ];
 
+function readFlagValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (!value || value.startsWith('-')) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return value;
+}
+
 function parseArgs(argv) {
   let target = undefined;
   let mode = 'stdio';
@@ -28,12 +36,15 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--target' && argv[i + 1]) {
-      target = path.resolve(argv[++i]);
-    } else if (arg === '--mode' && argv[i + 1]) {
-      mode = argv[++i].toLowerCase();
-    } else if (arg === '--port' && argv[i + 1]) {
-      port = argv[++i];
+    if (arg === '--target') {
+      target = path.resolve(readFlagValue(argv, i, arg));
+      i++;
+    } else if (arg === '--mode') {
+      mode = readFlagValue(argv, i, arg).toLowerCase();
+      i++;
+    } else if (arg === '--port') {
+      port = readFlagValue(argv, i, arg);
+      i++;
     } else if (arg === '--uninstall') {
       uninstall = true;
     } else if (arg === '--legacy-mcp') {
@@ -66,7 +77,12 @@ function parseArgs(argv) {
     throw new Error(`Invalid --mode "${mode}". Use "stdio" or "http".`);
   }
 
-  return { target, mode, port, uninstall, legacyMcp, check, yes };
+  const portNumber = Number(port);
+  if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+    throw new Error(`Invalid --port "${port}". Use an integer between 1 and 65535.`);
+  }
+
+  return { target, mode, port: String(portNumber), uninstall, legacyMcp, check, yes };
 }
 
 function buildMcpServerEntry(mode, port) {
@@ -92,86 +108,64 @@ function expectedMcpConfig(mode, port) {
   };
 }
 
-function normalizeText(value) {
-  return String(value).replace(/\r\n/g, '\n');
+export function getRepoVersion() {
+  const rootPkgPath = path.join(repoRoot, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(rootPkgPath, 'utf-8'));
+  if (typeof pkg?.version !== 'string' || !pkg.version.trim()) {
+    throw new Error(`Missing valid version in ${rootPkgPath}`);
+  }
+  return pkg.version.trim();
 }
 
 function normalizeFsPath(value) {
-  return path.resolve(String(value)).replace(/\\/g, '/').toLowerCase();
+  const normalized = path.resolve(String(value)).replace(/\\/g, '/');
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
-function readTextIfExists(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  return fs.readFileSync(filePath, 'utf-8');
-}
-
-function collectFiles(dirPath, files = []) {
-  if (!fs.existsSync(dirPath)) return files;
-  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-    const fullPath = path.join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      collectFiles(fullPath, files);
-    } else if (entry.isFile()) {
-      files.push(fullPath);
-    }
+function readJsonIfExists(filePath) {
+  if (!fs.existsSync(filePath)) return { exists: false, data: null };
+  try {
+    return { exists: true, data: JSON.parse(fs.readFileSync(filePath, 'utf-8')) };
+  } catch {
+    return { exists: true, invalid: true, data: null };
   }
-  return files;
 }
 
-function newestMtime(filePaths) {
-  let newest = 0;
-  for (const filePath of filePaths) {
-    if (!fs.existsSync(filePath)) continue;
-    newest = Math.max(newest, fs.statSync(filePath).mtimeMs);
-  }
-  return newest;
-}
-
-function oldestMtime(filePaths) {
-  let oldest = Number.POSITIVE_INFINITY;
-  for (const filePath of filePaths) {
-    if (!fs.existsSync(filePath)) return 0;
-    oldest = Math.min(oldest, fs.statSync(filePath).mtimeMs);
-  }
-  return oldest === Number.POSITIVE_INFINITY ? 0 : oldest;
-}
-
-function inspectDistFreshness() {
+function inspectDistFreshness(repoVersion) {
   const issues = [];
-  const proxyDistFiles = [
+  const requiredDistFiles = [
+    path.join(repoRoot, 'packages', 'shared', 'dist', 'index.js'),
     path.join(repoRoot, 'packages', 'proxy', 'dist', 'cli.js'),
     path.join(repoRoot, 'packages', 'proxy', 'dist', 'mcp-stdio.js'),
-  ];
-  const extensionDistFiles = [
+    path.join(repoRoot, 'packages', 'proxy', 'dist', 'version.json'),
     path.join(repoRoot, 'packages', 'extension', 'dist', 'background.js'),
     path.join(repoRoot, 'packages', 'extension', 'dist', 'content.js'),
     path.join(repoRoot, 'packages', 'extension', 'dist', 'popup.js'),
+    path.join(repoRoot, 'packages', 'extension', 'dist', 'manifest.json'),
   ];
 
-  const missingDist = [...proxyDistFiles, ...extensionDistFiles].filter((filePath) => !fs.existsSync(filePath));
+  const missingDist = requiredDistFiles.filter((filePath) => !fs.existsSync(filePath));
   if (missingDist.length > 0) {
     issues.push('本地 dist 产物缺失，需要重新 build');
     return issues;
   }
 
-  const proxySources = [
-    ...collectFiles(path.join(repoRoot, 'packages', 'shared', 'src')),
-    ...collectFiles(path.join(repoRoot, 'packages', 'proxy', 'src')),
-    path.join(repoRoot, 'packages', 'shared', 'tsconfig.json'),
-    path.join(repoRoot, 'packages', 'proxy', 'tsconfig.json'),
-  ];
-  if (newestMtime(proxySources) > oldestMtime(proxyDistFiles)) {
-    issues.push('Proxy 源码新于 dist，需要重新 build');
+  const proxyVersionFile = readJsonIfExists(path.join(repoRoot, 'packages', 'proxy', 'dist', 'version.json'));
+  const proxyVersion =
+    !proxyVersionFile.invalid && typeof proxyVersionFile.data?.version === 'string'
+      ? proxyVersionFile.data.version.trim()
+      : '';
+  if (proxyVersionFile.invalid || proxyVersion !== repoVersion) {
+    issues.push(`Proxy 本地构建版本（${proxyVersion || '未知'}）与仓库版本（${repoVersion}）不一致，需要重新 build`);
   }
 
-  const extensionSources = [
-    ...collectFiles(path.join(repoRoot, 'packages', 'extension', 'src')),
-    path.join(repoRoot, 'packages', 'extension', 'popup.html'),
-    path.join(repoRoot, 'packages', 'extension', 'manifest.json'),
-    path.join(repoRoot, 'packages', 'extension', 'scripts', 'build.mjs'),
-  ];
-  if (newestMtime(extensionSources) > oldestMtime(extensionDistFiles)) {
-    issues.push('扩展源码新于 dist，需要重新 build');
+  const extManifestFile = readJsonIfExists(path.join(repoRoot, 'packages', 'extension', 'dist', 'manifest.json'));
+  const extVersion =
+    !extManifestFile.invalid && typeof extManifestFile.data?.version === 'string'
+      ? extManifestFile.data.version.trim()
+      : '';
+  if (extManifestFile.invalid || extVersion !== repoVersion) {
+    issues.push(`扩展本地构建版本（${extVersion || '未知'}）与仓库版本（${repoVersion}）不一致，需要重新 build`);
   }
 
   return issues;
@@ -188,9 +182,17 @@ function mcpConfigMatches(installedConfig, mode, port) {
   }
 
   const actualArgs = Array.isArray(actualServer.args) ? actualServer.args : [];
+  if (
+    typeof actualServer.command !== 'string' ||
+    actualServer.command.trim() === '' ||
+    actualArgs.length !== 1 ||
+    typeof actualArgs[0] !== 'string' ||
+    actualArgs[0].trim() === ''
+  ) {
+    return false;
+  }
   return (
-    normalizeFsPath(actualServer.command || '') === normalizeFsPath(expectedServer.command) &&
-    actualArgs.length === 1 &&
+    normalizeFsPath(actualServer.command) === normalizeFsPath(expectedServer.command) &&
     normalizeFsPath(actualArgs[0]) === normalizeFsPath(expectedServer.args[0]) &&
     actualServer.env?.GEMINI_MCP_PROXY_URL === expectedServer.env.GEMINI_MCP_PROXY_URL
   );
@@ -200,47 +202,64 @@ export function inspectInstallFreshness(options = {}) {
   const targetDir = options.targetDir ?? DEFAULT_PLUGIN_TARGET;
   const mode = options.mode ?? 'stdio';
   const port = String(options.port ?? '3006');
-  const issues = [...inspectDistFreshness()];
+  const repoVersion = getRepoVersion();
+  const distIssues = inspectDistFreshness(repoVersion);
+  const pluginIssues = [];
+  const pluginInstalled = fs.existsSync(targetDir);
 
-  if (!fs.existsSync(targetDir)) {
-    issues.push('尚未安装反重力插件 gemini-web-advisor');
-    return { fresh: false, issues, targetDir };
+  if (!pluginInstalled) {
+    pluginIssues.push('尚未安装反重力插件 gemini-web-advisor');
+    const issues = [...distIssues, ...pluginIssues];
+    return {
+      fresh: false,
+      issues,
+      targetDir,
+      version: repoVersion,
+      needsBuild: distIssues.length > 0,
+      needsPluginSetup: true,
+      pluginInstalled: false,
+    };
   }
 
   for (const relativePath of PLUGIN_TEXT_FILES) {
-    const sourcePath = path.join(pluginSourceDir, relativePath);
     const installedPath = path.join(targetDir, relativePath);
-    const sourceText = readTextIfExists(sourcePath);
-    const installedText = readTextIfExists(installedPath);
-    if (sourceText == null) {
-      issues.push(`仓库缺少 ${relativePath.replace(/\\/g, '/')}`);
-      continue;
-    }
-    if (installedText == null) {
-      issues.push(`已安装插件缺少 ${relativePath.replace(/\\/g, '/')}`);
-      continue;
-    }
-    if (normalizeText(sourceText) !== normalizeText(installedText)) {
-      issues.push(`已安装的 ${relativePath.replace(/\\/g, '/')} 与当前仓库不一致`);
+    if (!fs.existsSync(installedPath)) {
+      pluginIssues.push(`已安装插件缺少 ${relativePath.replace(/\\/g, '/')}`);
     }
   }
 
-  const mcpPath = path.join(targetDir, 'mcp_config.json');
-  const mcpRaw = readTextIfExists(mcpPath);
-  if (mcpRaw == null) {
-    issues.push('已安装插件缺少 mcp_config.json');
-  } else {
-    try {
-      const installedConfig = JSON.parse(mcpRaw);
-      if (!mcpConfigMatches(installedConfig, mode, port)) {
-        issues.push('已安装的 mcp_config.json 未指向当前仓库的启动脚本或端口');
+  const pluginJsonFile = readJsonIfExists(path.join(targetDir, 'plugin.json'));
+  if (pluginJsonFile.exists) {
+    if (pluginJsonFile.invalid) {
+      pluginIssues.push('已安装的 plugin.json 无法解析');
+    } else {
+      const installedVersion =
+        typeof pluginJsonFile.data?.version === 'string' ? pluginJsonFile.data.version.trim() : '';
+      if (installedVersion !== repoVersion) {
+        pluginIssues.push(`已安装插件版本（${installedVersion || '未知'}）与当前仓库版本（${repoVersion}）不一致`);
       }
-    } catch {
-      issues.push('已安装的 mcp_config.json 无法解析');
     }
   }
 
-  return { fresh: issues.length === 0, issues, targetDir };
+  const mcpFile = readJsonIfExists(path.join(targetDir, 'mcp_config.json'));
+  if (!mcpFile.exists) {
+    pluginIssues.push('已安装插件缺少 mcp_config.json');
+  } else if (mcpFile.invalid) {
+    pluginIssues.push('已安装的 mcp_config.json 无法解析');
+  } else if (!mcpConfigMatches(mcpFile.data, mode, port)) {
+    pluginIssues.push('已安装的 mcp_config.json 未指向当前仓库的启动脚本或端口');
+  }
+
+  const issues = [...distIssues, ...pluginIssues];
+  return {
+    fresh: issues.length === 0,
+    issues,
+    targetDir,
+    version: repoVersion,
+    needsBuild: distIssues.length > 0,
+    needsPluginSetup: pluginIssues.length > 0,
+    pluginInstalled: true,
+  };
 }
 
 function installPlugin(targetDir, mode, port) {
@@ -252,9 +271,12 @@ function installPlugin(targetDir, mode, port) {
   fs.mkdirSync(path.join(targetDir, 'rules'), { recursive: true });
   fs.mkdirSync(path.join(targetDir, 'skills', 'gemini-advisor'), { recursive: true });
 
-  fs.copyFileSync(
-    path.join(pluginSourceDir, 'plugin.json'),
+  const pluginManifest = JSON.parse(fs.readFileSync(path.join(pluginSourceDir, 'plugin.json'), 'utf-8'));
+  pluginManifest.version = getRepoVersion();
+  fs.writeFileSync(
     path.join(targetDir, 'plugin.json'),
+    JSON.stringify(pluginManifest, null, 2) + '\n',
+    'utf-8',
   );
   fs.copyFileSync(
     path.join(pluginSourceDir, 'rules', 'GemBridge.md'),
@@ -332,7 +354,7 @@ function installLegacyMcp(targetFile, mode, port) {
 
 function printCheckResult(result) {
   if (result.fresh) {
-    console.log('[检查] 反重力插件注册和本地构建产物已是最新。');
+    console.log(`[检查] 反重力插件注册和本地构建产物已是最新（v${result.version}）。`);
     return;
   }
   console.log('[检查] 发现以下内容不是最新：');

@@ -3,12 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { inspectInstallFreshness } from './setup-antigravity.mjs';
+import { getRepoVersion, inspectInstallFreshness } from './setup-antigravity.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../../..');
 const setupScript = path.join(__dirname, 'setup-antigravity.mjs');
 const cliPath = path.join(repoRoot, 'packages', 'proxy', 'dist', 'cli.js');
+
+function readFlagValue(argv, index, flag) {
+  const value = argv[index + 1];
+  if (!value || value.startsWith('-')) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return value;
+}
 
 function parseArgs(argv) {
   let target = undefined;
@@ -20,12 +28,15 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--target' && argv[i + 1]) {
-      target = path.resolve(argv[++i]);
-    } else if (arg === '--port' && argv[i + 1]) {
-      port = argv[++i];
-    } else if (arg === '--mode' && argv[i + 1]) {
-      mode = argv[++i].toLowerCase();
+    if (arg === '--target') {
+      target = path.resolve(readFlagValue(argv, i, arg));
+      i++;
+    } else if (arg === '--port') {
+      port = readFlagValue(argv, i, arg);
+      i++;
+    } else if (arg === '--mode') {
+      mode = readFlagValue(argv, i, arg).toLowerCase();
+      i++;
     } else if (arg === '--yes') {
       yes = true;
     } else if (arg === '--no-start') {
@@ -38,28 +49,42 @@ function parseArgs(argv) {
           'Usage: node start-gemini-mcp.mjs [options]',
           '',
           'Options:',
-          '  --port <number>   Local proxy port (default: 3006)',
-          '  --target <path>   Override installed plugin directory',
-          '  --yes             Update stale registration without asking',
-          '  --no-start        Check and update only; do not start the proxy',
-          '  --check           Check freshness only',
+          '  --mode <stdio|http>  MCP transport mode (default: stdio)',
+          '  --port <number>      Local proxy port (default: 3006)',
+          '  --target <path>      Override installed plugin directory',
+          '  --yes                Update stale registration without asking',
+          '  --no-start           Check and update only; do not start the proxy',
+          '  --check              Check freshness only',
         ].join('\n'),
       );
       process.exit(0);
     }
   }
 
-  return { target, port, mode, yes, noStart, checkOnly };
+  if (mode !== 'stdio' && mode !== 'http') {
+    throw new Error(`Invalid --mode "${mode}". Use "stdio" or "http".`);
+  }
+
+  const portNumber = Number(port);
+  if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+    throw new Error(`Invalid --port "${port}". Use an integer between 1 and 65535.`);
+  }
+
+  return { target, port: String(portNumber), mode, yes, noStart, checkOnly };
 }
 
 function runNpmBuild() {
   console.log('[GemBridge] Building project...');
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const result = spawnSync(npmCmd, ['run', 'build'], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-  });
+  const result =
+    process.platform === 'win32'
+      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npm run build'], {
+          cwd: repoRoot,
+          stdio: 'inherit',
+        })
+      : spawnSync('npm', ['run', 'build'], {
+          cwd: repoRoot,
+          stdio: 'inherit',
+        });
   if (result.status !== 0) {
     throw new Error('Build failed. Ensure Node.js 22+ is installed and run "npm install".');
   }
@@ -73,7 +98,7 @@ function runSetup(args) {
   return result.status ?? 1;
 }
 
-function askYesNo(question) {
+function askYesNo(question, defaultYes = false) {
   if (!process.stdin.isTTY || process.env.GEMBRIDGE_NO_PAUSE === '1') {
     return Promise.resolve(false);
   }
@@ -82,38 +107,51 @@ function askYesNo(question) {
   return new Promise((resolve) => {
     rl.question(question, (answer) => {
       rl.close();
-      resolve(/^(y|yes)$/i.test(String(answer).trim()));
+      const trimmed = String(answer).trim();
+      if (!trimmed) {
+        resolve(defaultYes);
+        return;
+      }
+      resolve(/^(y|yes)$/i.test(trimmed));
     });
   });
 }
 
-async function isProxyHealthy(port) {
+async function getRunningProxyHealth(port) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/health`, {
       signal: AbortSignal.timeout(1500),
     });
-    return res.ok;
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || data.ok !== true || typeof data.bridgeConnected !== 'boolean') {
+      return null;
+    }
+    return {
+      version: typeof data.version === 'string' && data.version.trim() ? data.version.trim() : undefined,
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
 function distMissing() {
-  return !fs.existsSync(cliPath) || !fs.existsSync(path.join(repoRoot, 'packages', 'proxy', 'dist', 'mcp-stdio.js'));
-}
-
-function needsRebuild(issues) {
-  return issues.some((issue) => issue.includes('build'));
+  return (
+    !fs.existsSync(path.join(repoRoot, 'packages', 'shared', 'dist', 'index.js')) ||
+    !fs.existsSync(cliPath) ||
+    !fs.existsSync(path.join(repoRoot, 'packages', 'proxy', 'dist', 'mcp-stdio.js')) ||
+    !fs.existsSync(path.join(repoRoot, 'packages', 'proxy', 'dist', 'version.json')) ||
+    !fs.existsSync(path.join(repoRoot, 'packages', 'extension', 'dist', 'background.js')) ||
+    !fs.existsSync(path.join(repoRoot, 'packages', 'extension', 'dist', 'content.js')) ||
+    !fs.existsSync(path.join(repoRoot, 'packages', 'extension', 'dist', 'popup.js')) ||
+    !fs.existsSync(path.join(repoRoot, 'packages', 'extension', 'dist', 'manifest.json'))
+  );
 }
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const setupArgs = ['--mode', opts.mode, '--port', opts.port];
   if (opts.target) setupArgs.push('--target', opts.target);
-
-  if (distMissing()) {
-    runNpmBuild();
-  }
 
   const inspect = () =>
     inspectInstallFreshness({
@@ -122,31 +160,49 @@ async function main() {
       port: opts.port,
     });
 
-  let result = inspect();
   if (opts.checkOnly) {
-    if (result.fresh) {
-      console.log('[检查] 反重力插件注册和本地构建产物已是最新。');
+    const checkResult = inspect();
+    if (checkResult.fresh) {
+      console.log(`[检查] 反重力插件注册和本地构建产物已是最新（v${checkResult.version}）。`);
       process.exit(0);
     }
     console.log('[检查] 发现以下内容不是最新：');
-    for (const issue of result.issues) console.log(`  - ${issue}`);
+    for (const issue of checkResult.issues) console.log(`  - ${issue}`);
     process.exit(2);
   }
 
+  let rebuiltDist = false;
+  let updatedPlugin = false;
+
+  if (distMissing()) {
+    runNpmBuild();
+    rebuiltDist = true;
+  }
+
+  let result = inspect();
+
   if (result.fresh) {
-    console.log('[检查] 反重力插件注册和本地构建产物已是最新。');
+    console.log(`[检查] 反重力插件注册和本地构建产物已是最新（v${result.version}）。`);
   } else {
     console.log('[检查] 发现以下内容不是最新：');
     for (const issue of result.issues) console.log(`  - ${issue}`);
 
-    const shouldUpdate = opts.yes || (await askYesNo('是否现在更新到当前仓库版本？[y/N] '));
+    const prompt = !result.pluginInstalled
+      ? '是否现在安装反重力插件到当前仓库版本？[Y/n] '
+      : '是否现在更新到当前仓库版本？[y/N] ';
+    const defaultYes = !result.pluginInstalled;
+    const shouldUpdate = opts.yes || (await askYesNo(prompt, defaultYes));
     if (shouldUpdate) {
-      if (needsRebuild(result.issues) || distMissing()) {
+      if (result.needsBuild || distMissing()) {
         runNpmBuild();
+        rebuiltDist = true;
       }
-      const status = runSetup(setupArgs);
-      if (status !== 0) {
-        throw new Error('Installation failed.');
+      if (result.needsPluginSetup) {
+        const status = runSetup(setupArgs);
+        if (status !== 0) {
+          throw new Error('Installation failed.');
+        }
+        updatedPlugin = true;
       }
       result = inspect();
       if (!result.fresh) {
@@ -162,9 +218,20 @@ async function main() {
     return;
   }
 
-  if (await isProxyHealthy(opts.port)) {
+  const runningProxy = await getRunningProxyHealth(opts.port);
+  if (runningProxy) {
     console.log(`[GemBridge] Proxy already running at http://127.0.0.1:${opts.port}`);
-    console.log('[GemBridge] 如刚更新了插件，请重启反重力或刷新 Plugins / MCP 列表。');
+    const repoVersion = getRepoVersion();
+    if (runningProxy.version && runningProxy.version !== repoVersion) {
+      console.log(
+        `[警告] 当前运行的 Proxy 版本（v${runningProxy.version}）与仓库版本（v${repoVersion}）不一致，请重启该进程以生效。`,
+      );
+    } else if (rebuiltDist) {
+      console.log('[警告] 已重新构建本地 dist，但当前运行的 Proxy 仍使用旧代码，请重启该进程以生效。');
+    }
+    if (updatedPlugin) {
+      console.log('[GemBridge] 如刚更新了插件，请重启反重力或刷新 Plugins / MCP 列表。');
+    }
     return;
   }
 
@@ -178,10 +245,41 @@ async function main() {
     stdio: 'inherit',
   });
 
-  const exitCode = await new Promise((resolve) => {
+  let interrupted = false;
+  const onSigInt = () => {
+    interrupted = true;
+    // On Windows, console Ctrl+C is already delivered to the child so cli.js can shut down gracefully.
+    if (process.platform !== 'win32' && child.exitCode === null && !child.killed) {
+      child.kill('SIGINT');
+    }
+  };
+  const onSigTerm = () => {
+    interrupted = true;
+    if (child.exitCode === null && !child.killed) {
+      child.kill('SIGTERM');
+    }
+  };
+  process.on('SIGINT', onSigInt);
+  process.on('SIGTERM', onSigTerm);
+
+  const exitCode = await new Promise((resolve, reject) => {
+    const cleanup = () => {
+      process.off('SIGINT', onSigInt);
+      process.off('SIGTERM', onSigTerm);
+    };
+    child.on('error', (err) => {
+      cleanup();
+      reject(err);
+    });
     child.on('exit', (code, signal) => {
-      if (signal) resolve(1);
-      else resolve(code ?? 0);
+      cleanup();
+      if (interrupted && (code === 0 || signal === 'SIGINT' || signal === 'SIGTERM')) {
+        resolve(0);
+      } else if (signal) {
+        resolve(1);
+      } else {
+        resolve(code ?? 0);
+      }
     });
   });
   process.exit(exitCode);

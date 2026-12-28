@@ -134,7 +134,12 @@ async function build() {
     }),
   ]);
 
-  fs.copyFileSync(path.join(rootDir, 'manifest.json'), path.join(distDir, 'manifest.json'));
+  const rootPkg = JSON.parse(fs.readFileSync(path.resolve(rootDir, '../../package.json'), 'utf-8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'manifest.json'), 'utf-8'));
+  if (typeof rootPkg.version === 'string' && rootPkg.version.trim()) {
+    manifest.version = rootPkg.version.trim();
+  }
+  fs.writeFileSync(path.join(distDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
   fs.copyFileSync(path.join(rootDir, 'popup.html'), path.join(distDir, 'popup.html'));
 
   for (const size of [16, 48, 128]) {

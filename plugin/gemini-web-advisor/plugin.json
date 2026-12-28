@@ -1,5 +1,6 @@
 {
   "name": "gemini-web-advisor",
+  "version": "0.1.0",
   "description": "Use Gemini Web as an on-demand senior advisor and planning partner for Antigravity via local MCP bridge.",
   "author": "fuhuafash",
   "homepage": "https://github.com/fuhuafash/GemBridge",

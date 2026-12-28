@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -16,6 +16,7 @@ import { BridgeManager, McpManager, createProxyServer, loadMergedConfig } from '
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const mockStdioPath = path.join(__dirname, 'mock-stdio-server.mjs');
 const setupScriptPath = path.resolve(__dirname, '../scripts/setup-antigravity.mjs');
+const startScriptPath = path.resolve(__dirname, '../scripts/start-gemini-mcp.mjs');
 
 function createMockHttpMcpServer() {
   const mcpServer = new Server(
@@ -436,18 +437,27 @@ test('setup-antigravity.mjs --check detects stale and current plugin installs', 
   const requiredDist = [
     path.resolve(__dirname, '../dist/cli.js'),
     path.resolve(__dirname, '../dist/mcp-stdio.js'),
+    path.resolve(__dirname, '../dist/version.json'),
     path.resolve(__dirname, '../../extension/dist/background.js'),
     path.resolve(__dirname, '../../extension/dist/content.js'),
     path.resolve(__dirname, '../../extension/dist/popup.js'),
+    path.resolve(__dirname, '../../extension/dist/manifest.json'),
   ];
 
   try {
     if (requiredDist.some((filePath) => !fs.existsSync(filePath))) {
-      execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
-        cwd: path.resolve(__dirname, '../../..'),
-        stdio: 'inherit',
-        shell: process.platform === 'win32',
-      });
+      const repoRoot = path.resolve(__dirname, '../../..');
+      const buildRes =
+        process.platform === 'win32'
+          ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npm run build'], {
+              cwd: repoRoot,
+              stdio: 'inherit',
+            })
+          : spawnSync('npm', ['run', 'build'], {
+              cwd: repoRoot,
+              stdio: 'inherit',
+            });
+      assert.equal(buildRes.status, 0);
     }
 
     let staleStatus = 0;
@@ -468,19 +478,87 @@ test('setup-antigravity.mjs --check detects stale and current plugin installs', 
     );
     assert.match(fresh, /已是最新/);
 
-    fs.writeFileSync(path.join(targetDir, 'plugin.json'), '{"name":"stale"}\n', 'utf-8');
-    let mismatchStatus = 0;
-    try {
-      execFileSync(process.execPath, [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096'], {
-        encoding: 'utf-8',
-      });
-    } catch (err) {
-      mismatchStatus = err.status;
-    }
-    assert.equal(mismatchStatus, 2);
+    fs.writeFileSync(
+      path.join(targetDir, 'plugin.json'),
+      '{"name":"gemini-web-advisor","version":"0.0.1"}\n',
+      'utf-8',
+    );
+    const mismatchRes = spawnSync(
+      process.execPath,
+      [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096'],
+      { encoding: 'utf-8' },
+    );
+    assert.equal(mismatchRes.status, 2);
+    assert.match(mismatchRes.stdout, /已安装插件版本（0\.0\.1）/);
+
+    fs.writeFileSync(
+      path.join(targetDir, 'plugin.json'),
+      '{"name":"gemini-web-advisor"}\n',
+      'utf-8',
+    );
+    const missingVersionRes = spawnSync(
+      process.execPath,
+      [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096'],
+      { encoding: 'utf-8' },
+    );
+    assert.equal(missingVersionRes.status, 2);
+    assert.match(missingVersionRes.stdout, /已安装插件版本（未知）/);
 
     execFileSync(process.execPath, [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3096']);
     execFileSync(process.execPath, [setupScriptPath, '--check', '--target', targetDir, '--mode', 'stdio', '--port', '3096']);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('start-gemini-mcp.mjs installs plugin with --no-start --yes and passes --check without DEP0190', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-mcp-start-'));
+  const targetDir = path.join(tmpDir, 'plugins', 'gemini-web-advisor');
+
+  try {
+    const invalidPortRes = spawnSync(process.execPath, [startScriptPath, '--port', 'abc'], {
+      encoding: 'utf-8',
+    });
+    assert.notEqual(invalidPortRes.status, 0);
+    assert.match(invalidPortRes.stderr, /Invalid --port/);
+
+    const missingPortRes = spawnSync(process.execPath, [startScriptPath, '--port'], {
+      encoding: 'utf-8',
+    });
+    assert.notEqual(missingPortRes.status, 0);
+    assert.match(missingPortRes.stderr, /Missing value for --port/);
+
+    const missingCheckRes = spawnSync(
+      process.execPath,
+      [startScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3095', '--check'],
+      { encoding: 'utf-8' },
+    );
+    assert.equal(missingCheckRes.status, 2);
+    assert.equal(fs.existsSync(targetDir), false);
+
+    const installRes = spawnSync(
+      process.execPath,
+      [startScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3095', '--no-start', '--yes'],
+      {
+        encoding: 'utf-8',
+        env: { ...process.env, GEMBRIDGE_NO_PAUSE: '1' },
+      },
+    );
+    assert.equal(installRes.status, 0, installRes.stderr || installRes.stdout);
+    assert.doesNotMatch(installRes.stderr, /DEP0190/);
+    assert.ok(fs.existsSync(path.join(targetDir, 'plugin.json')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'mcp_config.json')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'rules', 'GemBridge.md')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'skills', 'gemini-advisor', 'SKILL.md')));
+
+    const checkRes = spawnSync(
+      process.execPath,
+      [startScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3095', '--check'],
+      { encoding: 'utf-8' },
+    );
+    assert.equal(checkRes.status, 0, checkRes.stderr || checkRes.stdout);
+    assert.doesNotMatch(checkRes.stderr, /DEP0190/);
+    assert.match(checkRes.stdout, /已是最新/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
