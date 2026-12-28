@@ -61,6 +61,7 @@
         height: 8px;
         border-radius: 50%;
         background: var(--red);
+        transition: background 280ms ease;
       }
       .dot.ok {
         background: var(--green);
@@ -71,6 +72,7 @@
         border-radius: 999px;
         background: var(--input-bg);
         color: var(--sub);
+        transition: background 280ms ease, color 280ms ease;
       }
       .card {
         background: var(--card);
@@ -102,9 +104,11 @@
         font-size: 12px;
         margin-bottom: 8px;
         outline: none;
+        transition: border-color 280ms ease, box-shadow 280ms ease;
       }
       input[type="text"]:focus {
         border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
       }
       .row {
         display: flex;
@@ -121,9 +125,13 @@
         font-size: 12px;
         font-weight: 560;
         cursor: pointer;
+        transition: background 220ms ease, transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
       }
       button:hover {
-        opacity: 0.9;
+        background: rgba(120, 120, 128, 0.2);
+      }
+      button:active {
+        transform: scale(0.97);
       }
       button.primary {
         background: var(--accent);
@@ -138,6 +146,25 @@
         color: var(--sub);
         text-align: center;
         min-height: 14px;
+        opacity: 0;
+        transform: translateY(4px);
+        transition: opacity 220ms ease, transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+      }
+      .toast.visible {
+        opacity: 1;
+        transform: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dot,
+        .chip,
+        input[type="text"],
+        button,
+        .toast {
+          transition-duration: 120ms;
+        }
+        button:active {
+          transform: none;
+        }
       }
     </style>
   </head>

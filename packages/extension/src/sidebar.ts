@@ -10,6 +10,8 @@ export interface SidebarCallbacks {
   onUpdateSettings: (partial: Partial<ExtensionSettings>) => Promise<void>;
 }
 
+const MODE_ORDER: AutomationMode[] = ['auto', 'confirm', 'manual'];
+
 const UI_STYLES = `
 :host {
   all: initial;
@@ -32,6 +34,12 @@ const UI_STYLES = `
   --track: rgba(120, 120, 128, 0.18);
   --seg-active: #ffffff;
   --input-bg: rgba(120, 120, 128, 0.12);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-press: 120ms;
+  --dur-ui: 280ms;
+  --dur-panel: 400ms;
+  --dur-exit: 220ms;
 }
 :host([data-theme="dark"]) {
   --glass-bg: rgba(28, 28, 30, 0.82);
@@ -82,34 +90,29 @@ const UI_STYLES = `
   box-shadow: var(--pill-shadow);
   backdrop-filter: blur(26px) saturate(185%);
   -webkit-backdrop-filter: blur(26px) saturate(185%);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  transition:
+    width var(--dur-panel) var(--ease-spring),
+    transform var(--dur-press) var(--ease-spring),
+    box-shadow var(--dur-ui) ease,
+    background var(--dur-ui) ease;
 }
 .pill:hover {
-  transform: translateY(-1px) scale(1.02);
+  filter: brightness(1.04);
 }
 .pill:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
 .pill.busy {
   box-shadow:
-    0 0 0 1.5px rgba(10, 132, 255, 0.55),
-    0 0 22px rgba(142, 84, 233, 0.35),
+    0 0 0 1px rgba(10, 132, 255, 0.28),
     var(--pill-shadow);
-  animation: glow 1.8s ease-in-out infinite;
 }
-@keyframes glow {
-  0%, 100% {
-    box-shadow:
-      0 0 0 1.5px rgba(10, 132, 255, 0.55),
-      0 0 16px rgba(10, 132, 255, 0.28),
-      var(--pill-shadow);
-  }
-  50% {
-    box-shadow:
-      0 0 0 1.5px rgba(191, 90, 242, 0.7),
-      0 0 26px rgba(191, 90, 242, 0.38),
-      var(--pill-shadow);
-  }
+.pill-text {
+  display: inline-block;
+  transition: opacity 120ms ease;
+}
+.pill.label-swap .pill-text {
+  opacity: 0;
 }
 .dot {
   width: 8px;
@@ -117,16 +120,21 @@ const UI_STYLES = `
   border-radius: 50%;
   background: var(--red);
   flex-shrink: 0;
-  transition: background 0.2s ease;
+  transition: background var(--dur-ui) ease, transform var(--dur-ui) var(--ease-spring), opacity var(--dur-ui) ease;
 }
 .dot.ok {
   background: var(--green);
 }
 .dot.busy {
   background: var(--accent);
+  animation: breathe 1.7s ease-in-out infinite;
 }
 .dot.warn {
   background: var(--orange);
+}
+@keyframes breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.42; transform: scale(0.82); }
 }
 
 /* Control Center Popover */
@@ -149,12 +157,19 @@ const UI_STYLES = `
   -webkit-backdrop-filter: blur(32px) saturate(190%);
   overflow: hidden;
   transform-origin: bottom right;
-  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--dur-ui) var(--ease-spring),
+    transform var(--dur-panel) var(--ease-spring);
 }
 .popover.hidden {
   opacity: 0;
-  transform: translateY(10px) scale(0.96);
+  transform: translateY(8px) scale(0.86);
   pointer-events: none;
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
 }
 
 .header {
@@ -178,6 +193,7 @@ const UI_STYLES = `
   border-radius: 999px;
   background: var(--input-bg);
   color: var(--text-secondary);
+  transition: background var(--dur-ui) ease, color var(--dur-ui) ease;
 }
 .status-chip.online {
   background: rgba(52, 199, 89, 0.16);
@@ -199,13 +215,13 @@ const UI_STYLES = `
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background var(--dur-ui) ease, transform var(--dur-press) var(--ease-spring);
 }
 .circle-btn:hover {
   background: var(--track);
 }
 .circle-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.9);
 }
 
 .scroll-body {
@@ -246,6 +262,7 @@ const UI_STYLES = `
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 2px;
+  transition: opacity var(--dur-ui) ease;
 }
 .bridge-sub {
   font-size: 11px;
@@ -264,7 +281,22 @@ const UI_STYLES = `
   gap: 2px;
   margin-bottom: 10px;
 }
+.seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 8px) / 3);
+  border-radius: 8px;
+  background: var(--seg-active);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  transform: translateX(0);
+  transition: transform var(--dur-ui) var(--ease-spring);
+  pointer-events: none;
+}
 .seg-btn {
+  position: relative;
+  z-index: 1;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -274,12 +306,13 @@ const UI_STYLES = `
   padding: 6px 4px;
   border-radius: 8px;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  transition: color var(--dur-ui) ease, transform var(--dur-press) var(--ease-spring);
+}
+.seg-btn:active {
+  transform: scale(0.97);
 }
 .seg-btn.active {
-  background: var(--seg-active);
   color: var(--text-primary);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
 /* iOS Switch */
@@ -308,7 +341,7 @@ const UI_STYLES = `
   border-radius: 999px;
   background: var(--track);
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background var(--dur-ui) ease;
 }
 .slider::before {
   content: "";
@@ -320,13 +353,21 @@ const UI_STYLES = `
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    transform var(--dur-ui) var(--ease-spring),
+    width var(--dur-press) var(--ease-spring);
+}
+.switch:active .slider::before {
+  width: 21px;
 }
 .switch input:checked + .slider {
   background: var(--green);
 }
 .switch input:checked + .slider::before {
   transform: translateX(16px);
+}
+.switch:active input:checked + .slider::before {
+  transform: translateX(13px);
 }
 
 .btn-row {
@@ -345,7 +386,7 @@ button.btn {
   font-size: 12px;
   font-weight: 560;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background var(--dur-ui) ease, transform var(--dur-press) var(--ease-spring);
 }
 button.btn:hover {
   background: var(--track);
@@ -403,6 +444,15 @@ button.btn.small {
   padding: 1px 6px;
   border-radius: 999px;
 }
+.model-badge {
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity var(--dur-ui) ease, transform var(--dur-ui) var(--ease-spring);
+}
+.model-badge.visible {
+  opacity: 1;
+  transform: none;
+}
 .tool-list {
   margin-top: 6px;
   padding-left: 14px;
@@ -427,28 +477,101 @@ button.btn.small {
 }
 
 .err-banner {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
   background: rgba(255, 59, 48, 0.12);
   color: var(--red);
   border-radius: 12px;
-  padding: 8px 10px;
   font-size: 11px;
   line-height: 1.4;
   word-break: break-word;
+  transition:
+    grid-template-rows var(--dur-panel) var(--ease-spring),
+    opacity var(--dur-ui) ease;
+}
+.err-banner.visible {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.err-banner-inner {
+  overflow: hidden;
+  padding: 0 10px;
+}
+.err-banner.visible .err-banner-inner {
+  padding: 8px 10px;
 }
 
-details.advanced summary {
-  cursor: pointer;
-  list-style: none;
+.disclosure {
+  display: flex;
+  flex-direction: column;
+}
+.disclosure-trigger {
+  appearance: none;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 8px;
+  outline: none;
+  transition: color var(--dur-ui) ease, background var(--dur-ui) ease;
 }
-details.advanced summary::-webkit-details-marker {
-  display: none;
+.disclosure-trigger:hover {
+  color: var(--text-primary);
 }
+.disclosure-trigger:active {
+  background: var(--input-bg);
+}
+.disclosure.compact .disclosure-trigger {
+  font-size: 11px;
+  font-weight: 560;
+  margin-top: 5px;
+}
+.chevron {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-ui) var(--ease-spring);
+  flex-shrink: 0;
+  margin-right: 3px;
+}
+.disclosure.open .chevron {
+  transform: rotate(45deg);
+}
+.disclosure-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-panel) var(--ease-spring);
+}
+.disclosure.open .disclosure-panel {
+  grid-template-rows: 1fr;
+}
+.disclosure-inner {
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity 160ms ease,
+    transform 180ms var(--ease-exit);
+}
+.disclosure.open .disclosure-inner {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--dur-ui) ease 60ms,
+    transform var(--dur-ui) var(--ease-spring) 40ms;
+}
+
 label.field-label {
   display: block;
   font-size: 10.5px;
@@ -465,19 +588,78 @@ input.text-input {
   font-family: inherit;
   font-size: 11.5px;
   outline: none;
+  transition: border-color var(--dur-ui) ease, box-shadow var(--dur-ui) ease;
 }
 input.text-input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
 }
 
 .toast {
-  padding: 8px 14px 11px;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding: 0 14px;
   font-size: 11px;
   color: var(--text-secondary);
   text-align: center;
-  border-top: 0.5px solid var(--separator);
+  border-top: 0.5px solid transparent;
+  transform: translateY(6px);
+  transition:
+    max-height var(--dur-panel) var(--ease-spring),
+    opacity var(--dur-ui) ease,
+    transform var(--dur-ui) var(--ease-spring),
+    padding var(--dur-panel) var(--ease-spring),
+    border-color var(--dur-ui) ease;
+}
+.toast.visible {
+  max-height: 56px;
+  opacity: 1;
+  padding: 8px 14px 11px;
+  border-top-color: var(--separator);
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill,
+  .pill-text,
+  .dot,
+  .popover,
+  .status-chip,
+  .circle-btn,
+  .seg-thumb,
+  .seg-btn,
+  .slider,
+  .slider::before,
+  button.btn,
+  .model-badge,
+  .err-banner,
+  .disclosure-trigger,
+  .chevron,
+  .disclosure-panel,
+  .disclosure-inner,
+  .toast,
+  input.text-input {
+    transition-duration: 120ms !important;
+    transition-delay: 0ms !important;
+    animation: none !important;
+  }
+  .pill:active,
+  .circle-btn:active,
+  .seg-btn:active,
+  button.btn:active,
+  .disclosure-trigger:active {
+    background: var(--track);
+  }
+  .dot.busy {
+    opacity: 0.7;
+  }
 }
 `;
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
 
 export class Sidebar {
   private host: HTMLElement;
@@ -485,11 +667,15 @@ export class Sidebar {
   private pillDot: HTMLSpanElement;
   private pillText: HTMLSpanElement;
   private popover: HTMLDivElement;
+  private scrollBody: HTMLDivElement;
   private statusChip: HTMLSpanElement;
   private errorBanner: HTMLDivElement;
+  private errorBannerInner: HTMLDivElement;
   private bridgeMain: HTMLDivElement;
   private bridgeSub: HTMLDivElement;
   private modelBadge: HTMLSpanElement;
+  private segmented: HTMLDivElement;
+  private segThumb: HTMLDivElement;
   private segButtons: Map<AutomationMode, HTMLButtonElement> = new Map();
   private collapseInput: HTMLInputElement;
   private toolsBadge: HTMLSpanElement;
@@ -506,6 +692,9 @@ export class Sidebar {
   private localBridgeActivity: string | null = null;
   private isOpen = false;
   private toastTimer: number | null = null;
+  private pillLabelTimer: number | null = null;
+  private disclosureScrollFrame: number | null = null;
+  private expandedServers = new Set<string>();
 
   constructor(initialSettings: ExtensionSettings, callbacks: SidebarCallbacks) {
     this.currentSettings = initialSettings;
@@ -523,9 +712,11 @@ export class Sidebar {
     // Floating Dynamic Pill.
     this.pill = document.createElement('button');
     this.pill.className = 'pill';
+    this.pill.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
     this.pillDot = document.createElement('span');
     this.pillDot.className = 'dot';
     this.pillText = document.createElement('span');
+    this.pillText.className = 'pill-text';
     this.pillText.textContent = 'GemBridge';
     this.pill.append(this.pillDot, this.pillText);
     this.pill.addEventListener('click', () => this.setOpen(!this.isOpen));
@@ -557,13 +748,15 @@ export class Sidebar {
     header.append(brand, headerBtns);
 
     // Scrollable cards.
-    const body = document.createElement('div');
-    body.className = 'scroll-body';
+    this.scrollBody = document.createElement('div');
+    this.scrollBody.className = 'scroll-body';
 
     this.errorBanner = document.createElement('div');
     this.errorBanner.className = 'err-banner';
-    this.errorBanner.hidden = true;
-    body.appendChild(this.errorBanner);
+    this.errorBannerInner = document.createElement('div');
+    this.errorBannerInner.className = 'err-banner-inner';
+    this.errorBanner.appendChild(this.errorBannerInner);
+    this.scrollBody.appendChild(this.errorBanner);
 
     // Card 1: Antigravity Bridge status.
     const bridgeCard = document.createElement('div');
@@ -573,8 +766,7 @@ export class Sidebar {
     const bridgeLabel = document.createElement('span');
     bridgeLabel.textContent = '反重力联动';
     this.modelBadge = document.createElement('span');
-    this.modelBadge.className = 'meta-pill';
-    this.modelBadge.hidden = true;
+    this.modelBadge.className = 'meta-pill model-badge';
     bridgeTitle.append(bridgeLabel, this.modelBadge);
     this.bridgeMain = document.createElement('div');
     this.bridgeMain.className = 'bridge-main';
@@ -583,7 +775,7 @@ export class Sidebar {
     this.bridgeSub.className = 'bridge-sub';
     this.bridgeSub.textContent = '连接后可自动响应反重力提问';
     bridgeCard.append(bridgeTitle, this.bridgeMain, this.bridgeSub);
-    body.appendChild(bridgeCard);
+    this.scrollBody.appendChild(bridgeCard);
 
     // Card 2: Automation mode + collapse + prompt quick actions.
     const autoCard = document.createElement('div');
@@ -592,8 +784,11 @@ export class Sidebar {
     autoTitle.className = 'card-title';
     autoTitle.textContent = '自动化';
 
-    const segmented = document.createElement('div');
-    segmented.className = 'segmented';
+    this.segmented = document.createElement('div');
+    this.segmented.className = 'segmented';
+    this.segThumb = document.createElement('div');
+    this.segThumb.className = 'seg-thumb';
+    this.segmented.appendChild(this.segThumb);
     const modes: Array<{ id: AutomationMode; label: string }> = [
       { id: 'auto', label: '全自动' },
       { id: 'confirm', label: '轻确认' },
@@ -607,7 +802,7 @@ export class Sidebar {
         void this.callbacks.onUpdateSettings({ automationMode: m.id });
       });
       this.segButtons.set(m.id, btn);
-      segmented.appendChild(btn);
+      this.segmented.appendChild(btn);
     }
 
     const collapseRow = this.makeSwitchRow(
@@ -632,8 +827,8 @@ export class Sidebar {
     copyBtn.addEventListener('click', () => this.callbacks.onCopyPrompt());
     actionRow.append(injectBtn, copyBtn);
 
-    autoCard.append(autoTitle, segmented, collapseRow.el, actionRow);
-    body.appendChild(autoCard);
+    autoCard.append(autoTitle, this.segmented, collapseRow.el, actionRow);
+    this.scrollBody.appendChild(autoCard);
 
     // Card 3: Synced MCP servers & tools.
     const serversCard = document.createElement('div');
@@ -648,18 +843,11 @@ export class Sidebar {
     serversTitle.append(sLabel, this.toolsBadge);
     this.serversContainer = document.createElement('div');
     serversCard.append(serversTitle, this.serversContainer);
-    body.appendChild(serversCard);
+    this.scrollBody.appendChild(serversCard);
 
     // Card 4: Collapsed Advanced Settings.
     const advCard = document.createElement('div');
     advCard.className = 'card';
-    const advDetails = document.createElement('details');
-    advDetails.className = 'advanced';
-    const advSummary = document.createElement('summary');
-    advSummary.textContent = '高级设置';
-    const chevron = document.createElement('span');
-    chevron.textContent = '▾';
-    advSummary.appendChild(chevron);
 
     const urlLabel = document.createElement('label');
     urlLabel.className = 'field-label';
@@ -712,8 +900,8 @@ export class Sidebar {
     });
     saveRow.append(saveBtn, reloadBtn);
 
-    advDetails.append(
-      advSummary,
+    const advBody = document.createElement('div');
+    advBody.append(
       urlLabel,
       this.proxyUrlInput,
       tokenLabel,
@@ -722,14 +910,13 @@ export class Sidebar {
       this.maxCharsInput,
       saveRow,
     );
-    advCard.appendChild(advDetails);
-    body.appendChild(advCard);
+    advCard.appendChild(this.makeDisclosure('高级设置', advBody));
+    this.scrollBody.appendChild(advCard);
 
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'toast';
-    this.toastEl.textContent = this.getIdleToastText();
 
-    this.popover.append(header, body, this.toastEl);
+    this.popover.append(header, this.scrollBody, this.toastEl);
     shadow.append(this.pill, this.popover);
     document.body.appendChild(this.host);
     syncHostTheme(this.host);
@@ -770,9 +957,74 @@ export class Sidebar {
     return { el: row, input };
   }
 
+  private makeDisclosure(
+    label: string,
+    body: HTMLElement,
+    options?: { compact?: boolean; open?: boolean; onToggle?: (open: boolean) => void },
+  ): HTMLElement {
+    const root = document.createElement('div');
+    root.className = options?.compact ? 'disclosure compact' : 'disclosure';
+    if (options?.open) root.classList.add('open');
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'disclosure-trigger';
+    trigger.setAttribute('aria-expanded', options?.open ? 'true' : 'false');
+    const text = document.createElement('span');
+    text.textContent = label;
+    const chevron = document.createElement('span');
+    chevron.className = 'chevron';
+    trigger.append(text, chevron);
+
+    const panel = document.createElement('div');
+    panel.className = 'disclosure-panel';
+    const inner = document.createElement('div');
+    inner.className = 'disclosure-inner';
+    inner.appendChild(body);
+    panel.appendChild(inner);
+
+    trigger.addEventListener('click', () => {
+      const open = !root.classList.contains('open');
+      root.classList.toggle('open', open);
+      trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      options?.onToggle?.(open);
+      if (open) this.followDisclosureOpen(root);
+    });
+
+    root.append(trigger, panel);
+    return root;
+  }
+
+  private followDisclosureOpen(root: HTMLElement): void {
+    if (this.disclosureScrollFrame !== null) {
+      cancelAnimationFrame(this.disclosureScrollFrame);
+      this.disclosureScrollFrame = null;
+    }
+
+    const scroller = this.scrollBody;
+    if (prefersReducedMotion()) {
+      const overflow = root.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom + 8;
+      if (overflow > 0) scroller.scrollTop += overflow;
+      return;
+    }
+
+    const started = performance.now();
+    const tick = (now: number): void => {
+      const overflow = root.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom + 8;
+      if (overflow > 0) scroller.scrollTop += overflow;
+      if (now - started < 420) {
+        this.disclosureScrollFrame = requestAnimationFrame(tick);
+      } else {
+        this.disclosureScrollFrame = null;
+      }
+    };
+    this.disclosureScrollFrame = requestAnimationFrame(tick);
+  }
+
   private setOpen(open: boolean): void {
     this.isOpen = open;
     this.popover.classList.toggle('hidden', !open);
+    this.pill.setAttribute('aria-expanded', open ? 'true' : 'false');
     void this.callbacks.onUpdateSettings({ panelOpen: open });
   }
 
@@ -782,14 +1034,46 @@ export class Sidebar {
     return '手动';
   }
 
-  private getIdleToastText(): string {
-    return `当前模式：${this.getModeLabel()}`;
+  private hideIdleToast(): void {
+    this.toastEl.classList.remove('visible');
+    this.toastEl.textContent = '';
+  }
+
+  private setPillLabel(text: string): void {
+    if (this.pillText.textContent === text) return;
+    if (prefersReducedMotion()) {
+      this.pillText.textContent = text;
+      this.pill.style.width = '';
+      this.pill.classList.remove('label-swap');
+      return;
+    }
+
+    const from = this.pill.getBoundingClientRect().width;
+    this.pill.style.width = `${Math.round(from)}px`;
+    this.pill.classList.add('label-swap');
+    if (this.pillLabelTimer !== null) window.clearTimeout(this.pillLabelTimer);
+    this.pillLabelTimer = window.setTimeout(() => {
+      this.pillText.textContent = text;
+      this.pill.style.width = 'auto';
+      const to = this.pill.getBoundingClientRect().width;
+      this.pill.style.width = `${Math.round(from)}px`;
+      requestAnimationFrame(() => {
+        this.pill.style.width = `${Math.round(to)}px`;
+        this.pill.classList.remove('label-swap');
+      });
+      this.pillLabelTimer = window.setTimeout(() => {
+        this.pill.style.width = '';
+        this.pillLabelTimer = null;
+      }, 420);
+    }, 90);
   }
 
   private syncModeVisual(): void {
     for (const [mode, btn] of this.segButtons.entries()) {
       btn.classList.toggle('active', this.currentSettings.automationMode === mode);
     }
+    const index = Math.max(0, MODE_ORDER.indexOf(this.currentSettings.automationMode));
+    this.segThumb.style.transform = `translateX(calc(${index} * (100% + 2px)))`;
   }
 
   setBridgeActivity(phase: string | null): void {
@@ -799,11 +1083,12 @@ export class Sidebar {
 
   showToast(message: string, durationMs = 3200): void {
     this.toastEl.textContent = message;
-    this.toastEl.hidden = false;
+    this.toastEl.classList.add('visible');
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     if (durationMs > 0) {
       this.toastTimer = window.setTimeout(() => {
-        this.toastEl.textContent = this.getIdleToastText();
+        this.hideIdleToast();
+        this.toastTimer = null;
       }, durationMs);
     }
   }
@@ -811,7 +1096,6 @@ export class Sidebar {
   updateSettings(settings: ExtensionSettings): void {
     this.currentSettings = settings;
     this.syncModeVisual();
-    this.toastEl.textContent = this.getIdleToastText();
     this.collapseInput.checked = settings.collapseCodeBlocks;
     if (document.activeElement !== this.proxyUrlInput) {
       this.proxyUrlInput.value = settings.proxyUrl;
@@ -838,11 +1122,11 @@ export class Sidebar {
     this.toolsBadge.textContent = online ? String(enabledCount) : '0';
 
     if (error) {
-      this.errorBanner.hidden = false;
-      this.errorBanner.textContent = error;
+      this.errorBanner.classList.add('visible');
+      this.errorBannerInner.textContent = error;
     } else {
-      this.errorBanner.hidden = true;
-      this.errorBanner.textContent = '';
+      this.errorBanner.classList.remove('visible');
+      this.errorBannerInner.textContent = '';
     }
 
     this.updatePillAndBridge();
@@ -855,17 +1139,17 @@ export class Sidebar {
     const currentModel = online ? bridge?.currentModel?.trim() : '';
     if (currentModel) {
       this.modelBadge.textContent = currentModel;
-      this.modelBadge.hidden = false;
+      this.modelBadge.classList.add('visible');
     } else {
+      this.modelBadge.classList.remove('visible');
       this.modelBadge.textContent = '';
-      this.modelBadge.hidden = true;
     }
     const activePhase = this.localBridgeActivity || (bridge?.busy ? bridge.currentPhase : null);
 
     if (activePhase) {
       this.pill.className = 'pill busy';
       this.pillDot.className = 'dot busy';
-      this.pillText.textContent = activePhase;
+      this.setPillLabel(activePhase);
       this.bridgeMain.textContent = activePhase;
       this.bridgeSub.textContent = '回复完成后将自动回传';
       return;
@@ -874,7 +1158,7 @@ export class Sidebar {
     this.pill.className = 'pill';
     if (!online) {
       this.pillDot.className = 'dot';
-      this.pillText.textContent = 'GemBridge 未连接';
+      this.setPillLabel('GemBridge 未连接');
       this.bridgeMain.textContent = '服务未启动';
       this.bridgeSub.textContent = '在反重力发起调用后将自动启动';
       return;
@@ -882,7 +1166,7 @@ export class Sidebar {
 
     const modeLabel = this.getModeLabel();
     this.pillDot.className = 'dot ok';
-    this.pillText.textContent = `GemBridge ${modeLabel}`;
+    this.setPillLabel(`GemBridge ${modeLabel}`);
 
     this.bridgeMain.textContent = '已就绪';
     if (bridge?.lastJobSummary) {
@@ -975,15 +1259,6 @@ export class Sidebar {
       (t) => t.serverName === srv.name,
     );
     if (serverTools.length > 0) {
-      const details = document.createElement('details');
-      details.style.marginTop = '5px';
-      const summary = document.createElement('summary');
-      summary.style.cursor = 'pointer';
-      summary.style.fontSize = '11px';
-      summary.style.color = 'var(--text-secondary)';
-      summary.textContent = `${serverTools.length} 个工具`;
-      details.appendChild(summary);
-
       const list = document.createElement('div');
       list.className = 'tool-list';
       for (const tool of serverTools) {
@@ -1001,8 +1276,16 @@ export class Sidebar {
         }
         list.appendChild(row.el);
       }
-      details.appendChild(list);
-      item.appendChild(details);
+      item.appendChild(
+        this.makeDisclosure(`${serverTools.length} 个工具`, list, {
+          compact: true,
+          open: this.expandedServers.has(srv.name),
+          onToggle: (open) => {
+            if (open) this.expandedServers.add(srv.name);
+            else this.expandedServers.delete(srv.name);
+          },
+        }),
+      );
     }
 
     return item;

@@ -12,8 +12,12 @@ const toastEl = document.getElementById('toast') as HTMLDivElement;
 
 function showToast(msg: string): void {
   toastEl.textContent = msg;
+  toastEl.classList.add('visible');
   window.setTimeout(() => {
-    if (toastEl.textContent === msg) toastEl.textContent = '';
+    if (toastEl.textContent === msg) {
+      toastEl.classList.remove('visible');
+      toastEl.textContent = '';
+    }
   }, 2500);
 }
 

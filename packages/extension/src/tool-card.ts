@@ -30,6 +30,17 @@ const CARD_STYLES = `
   --orange: #ff9500;
   --red: #ff3b30;
   --code-bg: rgba(0, 0, 0, 0.04);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 280ms var(--ease-spring),
+    transform 360ms var(--ease-spring);
+}
+:host(.ready) {
+  opacity: 1;
+  transform: none;
 }
 :host([data-theme="dark"]) {
   --glass-bg: rgba(34, 34, 38, 0.76);
@@ -59,7 +70,7 @@ const CARD_STYLES = `
   box-shadow: var(--glass-shadow);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 280ms ease, box-shadow 280ms ease;
 }
 .row {
   display: flex;
@@ -81,7 +92,7 @@ const CARD_STYLES = `
   border-radius: 50%;
   background: var(--text-secondary);
   flex-shrink: 0;
-  transition: background 0.2s ease;
+  transition: background 280ms ease, width 220ms var(--ease-spring), height 220ms var(--ease-spring);
 }
 .indicator.ready {
   background: var(--accent);
@@ -90,9 +101,9 @@ const CARD_STYLES = `
   background: transparent;
   width: 12px;
   height: 12px;
-  border: 2px solid var(--surface-hover);
+  border: 1.5px solid var(--surface-hover);
   border-top-color: var(--accent);
-  animation: spin 0.7s linear infinite;
+  animation: spin 0.95s linear infinite;
 }
 .indicator.done {
   background: var(--green);
@@ -124,6 +135,7 @@ const CARD_STYLES = `
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  transition: opacity 180ms ease;
 }
 .actions {
   display: flex;
@@ -141,7 +153,7 @@ button {
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background 220ms ease, transform 120ms var(--ease-spring);
   font-family: inherit;
 }
 button:hover:not(:disabled) {
@@ -171,6 +183,25 @@ button.ghost:hover:not(:disabled) {
   color: var(--text-primary);
 }
 .panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 360ms var(--ease-spring);
+}
+.panel.open {
+  grid-template-rows: 1fr;
+}
+.panel-inner {
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 160ms ease, transform 180ms var(--ease-exit);
+}
+.panel.open .panel-inner {
+  opacity: 1;
+  transform: none;
+  transition: opacity 260ms ease 50ms, transform 280ms var(--ease-spring) 40ms;
+}
+.panel-body {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 0.5px solid var(--glass-border);
@@ -197,6 +228,25 @@ pre {
   white-space: pre-wrap;
   word-break: break-word;
 }
+@media (prefers-reduced-motion: reduce) {
+  :host,
+  .pill-card,
+  .indicator,
+  .duration,
+  button,
+  .panel,
+  .panel-inner {
+    transition-duration: 120ms !important;
+    transition-delay: 0ms !important;
+    animation: none !important;
+  }
+  :host {
+    transform: none;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}
 `;
 
 export class ToolCard {
@@ -217,7 +267,7 @@ export class ToolCard {
   private detailsExpanded = false;
   private stopThemeSync: () => void;
 
-  constructor(call: ParsedToolCall, callbacks: ToolCardCallbacks) {
+  constructor(call: ParsedToolCall, callbacks: ToolCardCallbacks, animateEnter = true) {
     this.call = call;
     this.callbacks = callbacks;
 
@@ -266,7 +316,11 @@ export class ToolCard {
 
     this.detailPanel = document.createElement('div');
     this.detailPanel.className = 'panel';
-    this.detailPanel.hidden = true;
+
+    const panelInner = document.createElement('div');
+    panelInner.className = 'panel-inner';
+    const panelBody = document.createElement('div');
+    panelBody.className = 'panel-body';
 
     const argsLabel = document.createElement('div');
     argsLabel.className = 'panel-label';
@@ -283,11 +337,21 @@ export class ToolCard {
     this.resultPre = document.createElement('pre');
     this.resultSection.append(resultLabel, this.resultPre);
 
-    this.detailPanel.append(argsLabel, argsPre, this.resultSection);
+    panelBody.append(argsLabel, argsPre, this.resultSection);
+    panelInner.appendChild(panelBody);
+    this.detailPanel.appendChild(panelInner);
     card.append(row, this.detailPanel);
     shadow.appendChild(card);
 
     this.renderActions();
+
+    if (!animateEnter || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.host.classList.add('ready');
+    } else {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => this.host.classList.add('ready'));
+      });
+    }
   }
 
   getState(): CardState {
@@ -306,6 +370,12 @@ export class ToolCard {
     if (this.state === 'ready') {
       this.renderActions();
     }
+  }
+
+  private setDetailsExpanded(open: boolean): void {
+    this.detailsExpanded = open;
+    this.detailPanel.classList.toggle('open', open);
+    this.renderActions();
   }
 
   private renderActions(): void {
@@ -349,9 +419,7 @@ export class ToolCard {
     } else if (this.state === 'done' || this.state === 'error') {
       this.actionsEl.append(
         makeBtn(this.detailsExpanded ? '收起' : '详情', '', () => {
-          this.detailsExpanded = !this.detailsExpanded;
-          this.detailPanel.hidden = !this.detailsExpanded;
-          this.renderActions();
+          this.setDetailsExpanded(!this.detailsExpanded);
         }),
         makeBtn('回填', '', () => {
           if (!this.lastResult) return;
@@ -373,9 +441,7 @@ export class ToolCard {
     if (this.state !== 'done' && this.state !== 'error') {
       this.actionsEl.append(
         makeBtn(this.detailsExpanded ? '收起' : '参数', 'ghost', () => {
-          this.detailsExpanded = !this.detailsExpanded;
-          this.detailPanel.hidden = !this.detailsExpanded;
-          this.renderActions();
+          this.setDetailsExpanded(!this.detailsExpanded);
         }),
       );
     }
@@ -417,9 +483,7 @@ export class ToolCard {
           ok ? `✓ ${res.durationMs}ms` : `失败 ${res.durationMs}ms`,
         );
         if (!ok) {
-          this.detailsExpanded = true;
-          this.detailPanel.hidden = false;
-          this.renderActions();
+          this.setDetailsExpanded(true);
         }
         return res;
       })

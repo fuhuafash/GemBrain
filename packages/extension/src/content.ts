@@ -374,16 +374,20 @@ async function init(): Promise<void> {
             continue;
           }
 
-          const card = new ToolCard(call, {
-            onExecute: executeToolCall,
-            onInsertResult: (text, submitAfter) => {
-              insertResultText(text, submitAfter);
+          const card = new ToolCard(
+            call,
+            {
+              onExecute: executeToolCall,
+              onInsertResult: (text, submitAfter) => {
+                insertResultText(text, submitAfter);
+              },
+              getMaxOutputChars: () => settings.maxOutputChars,
+              getAutomationMode: () => settings.automationMode,
+              isSourceVisible: () => !(collapsedBlocks.get(block.element)?.hidden ?? false),
+              onToggleSource: (visible) => setBlockHidden(block.element, !visible),
             },
-            getMaxOutputChars: () => settings.maxOutputChars,
-            getAutomationMode: () => settings.automationMode,
-            isSourceVisible: () => !(collapsedBlocks.get(block.element)?.hidden ?? false),
-            onToggleSource: (visible) => setBlockHidden(block.element, !visible),
-          });
+            !hydratingHistory && !historicalResponses.has(responseEl),
+          );
 
           anchorParent.insertBefore(card.host, insertAfter.nextSibling);
           insertAfter = card.host;
