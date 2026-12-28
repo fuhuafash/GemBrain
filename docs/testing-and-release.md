@@ -36,14 +36,19 @@ npm test
 
 ## 2. Windows 脚本实测方法
 
-改动 `setup-antigravity.cmd`、`start-gemini-mcp.cmd`、`setup-antigravity.mjs` 或 `start-gemini-mcp.mjs` 后，在 PowerShell 用真实 `cmd.exe` 验证：
+改动 `start-gemini-mcp.cmd`、`start-gemini-mcp.sh`、`setup-antigravity.mjs` 或 `start-gemini-mcp.mjs` 后，用真实入口脚本验证：
 
 ```powershell
 $env:GEMBRIDGE_NO_PAUSE = '1'
 $tmp = Join-Path $env:TEMP 'gembridge-cmd-test'
-cmd.exe /c "setup-antigravity.cmd --target `"$tmp`""
 cmd.exe /c "start-gemini-mcp.cmd --target `"$tmp`" --no-start --yes"
 Remove-Item -Recurse -Force $tmp
+```
+
+```bash
+tmp="$(mktemp -d)"
+./start-gemini-mcp.sh --target "$tmp" --no-start --yes
+rm -rf "$tmp"
 ```
 
 确认退出码为 `0`、中文输出无乱码、无 `'...' 不是内部或外部命令` 报错，且 `.cmd`/`.bat`/`.vbs` 为纯 ASCII + CRLF，`.sh` 为 LF。启动脚本实测必须带临时 `--target` 和 `--no-start`，严禁写入真实 `~/.gemini/config/`，也不要在测试里拉起真实 Proxy。
@@ -66,4 +71,4 @@ Remove-Item -Recurse -Force $tmp
 - [ ] `git status --short` 中没有 `node_modules/`、`dist/`、`config.json`、`*.bak` 或本地 `AGENTS.md`。
 - [ ] `plugin/gemini-web-advisor/rules/GemBridge.md` 未被 `.gitignore` 误忽略，且体积远低于 24 KB 上限。
 - [ ] 仓库文本中无个人用户名或本机绝对路径残留。
-- [ ] `setup-antigravity.sh` 保持 `100755` 可执行位；Windows 脚本保持 CRLF + 纯 ASCII。
+- [ ] `start-gemini-mcp.sh` 保持 `100755` 可执行位；Windows 脚本保持 CRLF + 纯 ASCII。

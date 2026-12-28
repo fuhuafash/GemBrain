@@ -16,12 +16,13 @@
 
 </div>
 
+GemBridge 把已登录的 Gemini 网页版接到 Antigravity，提升 Antigravity 工作质量。
+
 ## ✨ 特性
 
-- **🧠 原生反重力插件**：安装即启用外置大脑路由规则，复杂规划、卡壳排错、高危复核时自动请教 Gemini 网页版；简单问题或网页未开时静默降级。
-- **💸 零额外 API 费用**：直接复用浏览器内 Gemini 网页版额度，所有通信仅限本机 `127.0.0.1`。
-- **🎨 Apple HIG 极简体验**：自适应浅/深色毛玻璃灵动胶囊与控制中心，默认全自动执行并折叠原始代码块，自带草稿防覆盖与历史防重放。
-- **⚡ 轻量免折腾**：扩展零前端框架依赖；`stdio` 入口首次调用自动静默拉起 Proxy，自动同步 `~/.gemini/config/mcp_config.json`。
+- **🧠 原生反重力插件**：安装即启用外置大脑路由规则
+- **💸 零额外 API 费用**：使用浏览器内 Gemini 网页版额度
+- **⚡ 轻量免折腾**：扩展零前端框架依赖，脚本一键部署
 
 ## 🚀 快速开始
 
@@ -31,19 +32,19 @@
 npm install && npm run build
 ```
 
-### 2️⃣ 安装反重力插件
+### 2️⃣ 安装并启动
 
 ```bash
-# 通用命令（Windows 也可直接双击 setup-antigravity.cmd）
-npm run setup:antigravity
-
+# Windows：双击 start-gemini-mcp.cmd
 # macOS / Linux
-./setup-antigravity.sh
+./start-gemini-mcp.sh
 ```
 
+脚本会先检查反重力插件注册和本地 dist 是否最新，过期时询问是否更新，然后再启动 Proxy。
+
+> - 仅安装反重力插件：`npm run setup:antigravity`
 > - 卸载插件：`npm run uninstall:antigravity`
-> - 仅注册 MCP 工具（不装外置大脑规则）：在脚本后追加 `--legacy-mcp`
-> - Windows 日常启动：双击 `start-gemini-mcp.cmd`。它会先检查插件注册和本地 dist 是否最新，过期时询问是否更新，然后再启动 Proxy
+> - 仅注册 MCP 工具，不装外置大脑规则：`npm run setup:antigravity -- --legacy-mcp`
 
 ### 3️⃣ 加载 Chrome 扩展
 
@@ -61,7 +62,7 @@ npm run setup:antigravity
 | `gemini_web_ask` | `prompt` / `newChat?` / `timeoutSec?` | 向 Gemini 网页版提问并返回 Markdown 回复 |
 | `gemini_web_new_chat` | 无 | 在 Gemini 网页版开启新对话 |
 
-- **主动触发**：预计改动 ≥ 3 个文件的架构/重构规划、同一 Bug 连续修复 2 次未果、鉴权/并发等高危改动复核。
+- **主动触发**：≥ 3 个文件的架构/重构规划、连续修复 2 次未果或根因不明、高危改动复核、多方案或长需求权衡。
 - **静默降级**：简单问答与单文件小改直接本地处理；未打开 Gemini 网页时自动跳过，不打断工作流。
 - **隐私红线**：规则禁止将 `.env`、API Key、Token、密码或私钥发往网页版，且所有建议均需在本地核实测试。
 
@@ -75,9 +76,8 @@ GemBridge/
 │   ├── proxy/                   本地 MCP Proxy / Bridge / stdio 自动拉起入口
 │   └── extension/               Chrome MV3 扩展（灵动胶囊 / 控制中心）
 ├── docs/                        工程文档（架构 / 扩展指南 / 测试与发布）
-├── setup-antigravity.cmd        Windows 一键安装插件
-├── setup-antigravity.sh         macOS / Linux 一键安装插件
 ├── start-gemini-mcp.cmd         Windows 日常入口：检查注册后启动 Proxy
+├── start-gemini-mcp.sh          macOS / Linux 日常入口：检查注册后启动 Proxy
 ├── start-gemini-mcp-silent.vbs  可选：Windows 静默后台启动
 ├── config.example.json          外部 MCP 配置示例
 └── .github/workflows/ci.yml     GitHub Actions CI
