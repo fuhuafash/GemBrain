@@ -16,18 +16,43 @@ import {
 } from '@gemini-mcp/shared';
 import { GeminiWebAdapter, MODEL_MENU_BUTTON_SELECTOR } from './gemini-adapter.js';
 import { Sidebar } from './sidebar.js';
-import { getSettings, onSettingsChanged, saveSettings, type ExtensionSettings } from './storage.js';
+import {
+  getSettings,
+  isContextInvalidatedError,
+  isExtensionContextValid,
+  onSettingsChanged,
+  saveSettings,
+  type ExtensionSettings,
+} from './storage.js';
 import { ToolCard } from './tool-card.js';
 
 const POLL_INTERVAL_MS = 12000;
 const SCAN_DEBOUNCE_MS = 350;
 const STABILITY_MS = 600;
 const BRIDGE_STABILITY_MS = 1200;
+const CONTEXT_INVALIDATED_MESSAGE = '扩展已重载，请刷新当前页面以重新连接';
 
-async function sendProxyRequest<T>(req: ExtensionRequest): Promise<ExtensionResponse<T>> {
+async function sendProxyRequest<T>(
+  req: ExtensionRequest,
+  onInvalidated?: () => void,
+): Promise<ExtensionResponse<T>> {
+  if (!isExtensionContextValid()) {
+    onInvalidated?.();
+    return {
+      ok: false,
+      error: CONTEXT_INVALIDATED_MESSAGE,
+    };
+  }
   try {
     return (await chrome.runtime.sendMessage(req)) as ExtensionResponse<T>;
   } catch (err) {
+    if (isContextInvalidatedError(err) || !isExtensionContextValid()) {
+      onInvalidated?.();
+      return {
+        ok: false,
+        error: CONTEXT_INVALIDATED_MESSAGE,
+      };
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : String(err),
@@ -49,13 +74,20 @@ function getOrCreateTabId(): string {
 }
 
 async function init(): Promise<void> {
-  if (document.getElementById('gemini-mcp-root')) return;
+  if (!isExtensionContextValid() || document.getElementById('gemini-mcp-root')) return;
 
   const adapter = new GeminiWebAdapter();
   const tabId = getOrCreateTabId();
   let settings: ExtensionSettings = await getSettings();
   let latestStatus: StatusResponse | null = null;
   let cachedModels: BridgeModelOption[] | undefined;
+  let contextInvalidated = false;
+  let statusPollTimer: number | null = null;
+  let scanTimer: number | null = null;
+  let stabilityTimer: number | null = null;
+  let observer: MutationObserver | null = null;
+  let stopSettingsListener: (() => void) | null = null;
+  let onVisibilityChange: (() => void) | null = null;
 
   document.addEventListener(
     'click',
@@ -127,8 +159,38 @@ async function init(): Promise<void> {
     return true;
   };
 
+  const markContextInvalidated = (): void => {
+    if (contextInvalidated) return;
+    contextInvalidated = true;
+    if (statusPollTimer !== null) {
+      window.clearInterval(statusPollTimer);
+      statusPollTimer = null;
+    }
+    if (scanTimer !== null) {
+      window.clearTimeout(scanTimer);
+      scanTimer = null;
+    }
+    if (stabilityTimer !== null) {
+      window.clearTimeout(stabilityTimer);
+      stabilityTimer = null;
+    }
+    observer?.disconnect();
+    observer = null;
+    stopSettingsListener?.();
+    stopSettingsListener = null;
+    if (onVisibilityChange) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      onVisibilityChange = null;
+    }
+    sidebar.setBridgeActivity(null);
+    sidebar.updateStatus(null, CONTEXT_INVALIDATED_MESSAGE);
+  };
+
+  const requestProxy = <T>(req: ExtensionRequest): Promise<ExtensionResponse<T>> =>
+    sendProxyRequest<T>(req, markContextInvalidated);
+
   const executeToolCall = async (call: ParsedToolCall): Promise<ToolCallResult> => {
-    const res = await sendProxyRequest<ToolCallResult>({
+    const res = await requestProxy<ToolCallResult>({
       type: 'PROXY_CALL_TOOL',
       payload: {
         callId: call.id,
@@ -154,7 +216,12 @@ async function init(): Promise<void> {
   };
 
   const refreshStatus = async (): Promise<void> => {
-    const res = await sendProxyRequest<StatusResponse>({ type: 'PROXY_STATUS' });
+    if (contextInvalidated || !isExtensionContextValid()) {
+      markContextInvalidated();
+      return;
+    }
+    const res = await requestProxy<StatusResponse>({ type: 'PROXY_STATUS' });
+    if (contextInvalidated) return;
     if (res.ok) {
       latestStatus = res.data;
       sidebar.updateStatus(res.data, null);
@@ -166,7 +233,8 @@ async function init(): Promise<void> {
 
   const reloadProxy = async (): Promise<void> => {
     sidebar.showToast('正在重载配置…', 0);
-    const res = await sendProxyRequest<ReloadResponse>({ type: 'PROXY_RELOAD' });
+    const res = await requestProxy<ReloadResponse>({ type: 'PROXY_RELOAD' });
+    if (contextInvalidated) return;
     if (res.ok) {
       latestStatus = res.data.status;
       sidebar.updateStatus(res.data.status, null);
@@ -178,10 +246,11 @@ async function init(): Promise<void> {
 
   const reconnectServer = async (serverName: string): Promise<void> => {
     sidebar.showToast(`正在重连 ${serverName}…`, 0);
-    const res = await sendProxyRequest<ReconnectResponse>({
+    const res = await requestProxy<ReconnectResponse>({
       type: 'PROXY_RECONNECT',
       server: serverName,
     });
+    if (contextInvalidated) return;
     if (res.ok) {
       latestStatus = res.data.status;
       sidebar.updateStatus(res.data.status, null);
@@ -208,14 +277,39 @@ async function init(): Promise<void> {
     onCopyPrompt: () => {
       const tools = getEnabledTools();
       const prompt = buildSystemPrompt(tools);
-      void navigator.clipboard.writeText(prompt).then(() => {
-        sidebar.showToast(`已复制 ${tools.length} 个工具的提示词`);
-      });
+      void navigator.clipboard
+        .writeText(prompt)
+        .then(() => {
+          sidebar.showToast(`已复制 ${tools.length} 个工具的提示词`);
+        })
+        .catch(() => {
+          sidebar.showToast('复制失败', 3500);
+        });
     },
     onUpdateSettings: async (partial) => {
+      if (contextInvalidated || !isExtensionContextValid()) {
+        markContextInvalidated();
+        sidebar.showToast(CONTEXT_INVALIDATED_MESSAGE, 4500);
+        return;
+      }
       const prevCollapse = settings.collapseCodeBlocks;
       const prevMode = settings.automationMode;
-      settings = await saveSettings(partial);
+      try {
+        settings = await saveSettings(partial);
+      } catch (err) {
+        if (isContextInvalidatedError(err) || !isExtensionContextValid()) {
+          markContextInvalidated();
+          sidebar.showToast(CONTEXT_INVALIDATED_MESSAGE, 4500);
+          return;
+        }
+        sidebar.showToast(`保存设置失败: ${err instanceof Error ? err.message : String(err)}`, 4000);
+        return;
+      }
+      if (contextInvalidated || !isExtensionContextValid()) {
+        markContextInvalidated();
+        sidebar.showToast(CONTEXT_INVALIDATED_MESSAGE, 4500);
+        return;
+      }
       sidebar.updateSettings(settings);
       if (prevCollapse !== settings.collapseCodeBlocks) {
         applyCollapsePreference();
@@ -228,7 +322,7 @@ async function init(): Promise<void> {
     },
   });
 
-  onSettingsChanged((next) => {
+  stopSettingsListener = onSettingsChanged((next) => {
     const prevCollapse = settings.collapseCodeBlocks;
     const prevMode = settings.automationMode;
     settings = next;
@@ -278,8 +372,6 @@ async function init(): Promise<void> {
     },
     true,
   );
-
-  let stabilityTimer: number | null = null;
 
   const scheduleAutoCheck = () => {
     if (stabilityTimer !== null) return;
@@ -424,8 +516,7 @@ async function init(): Promise<void> {
     }
   };
 
-  let scanTimer: number | null = null;
-  const observer = new MutationObserver(() => {
+  observer = new MutationObserver(() => {
     if (scanTimer !== null) return;
     scanTimer = window.setTimeout(() => {
       scanTimer = null;
@@ -444,7 +535,7 @@ async function init(): Promise<void> {
 
   const reportProgress = async (jobId: string, phase: string) => {
     sidebar.setBridgeActivity(phase);
-    await sendProxyRequest({ type: 'BRIDGE_PROGRESS', jobId, phase });
+    await requestProxy({ type: 'BRIDGE_PROGRESS', jobId, phase });
   };
 
   const waitForGeminiReply = async (
@@ -657,9 +748,9 @@ async function init(): Promise<void> {
     bridgeLoopRunning = true;
     let failCount = 0;
 
-    while (true) {
+    while (!contextInvalidated && isExtensionContextValid()) {
       try {
-        const res = await sendProxyRequest<{ job: BridgeJob | null }>({
+        const res = await requestProxy<{ job: BridgeJob | null }>({
           type: 'BRIDGE_POLL',
           tabId,
           url: window.location.href,
@@ -670,6 +761,11 @@ async function init(): Promise<void> {
           ...(cachedModels !== undefined ? { availableModels: cachedModels } : {}),
           timeoutMs: 20000,
         });
+
+        if (contextInvalidated || !isExtensionContextValid()) {
+          markContextInvalidated();
+          break;
+        }
 
         if (!res.ok) {
           failCount = Math.min(failCount + 1, 3);
@@ -689,7 +785,11 @@ async function init(): Promise<void> {
           sidebar.setBridgeActivity(job.type === 'new_chat' ? '正在开启新对话…' : '正在处理请求…');
         }
         const result = await handleBridgeJob(job);
-        await sendProxyRequest({
+        if (contextInvalidated || !isExtensionContextValid()) {
+          markContextInvalidated();
+          break;
+        }
+        await requestProxy({
           type: 'BRIDGE_COMPLETE',
           jobId: job.id,
           result,
@@ -704,7 +804,11 @@ async function init(): Promise<void> {
           );
         }
         void refreshStatus();
-      } catch {
+      } catch (err) {
+        if (isContextInvalidatedError(err) || contextInvalidated || !isExtensionContextValid()) {
+          markContextInvalidated();
+          break;
+        }
         await sleep(3000);
       }
     }
@@ -715,17 +819,30 @@ async function init(): Promise<void> {
   void refreshStatus();
   void startBridgeLoop();
 
-  window.setInterval(() => {
+  statusPollTimer = window.setInterval(() => {
+    if (contextInvalidated || !isExtensionContextValid()) {
+      markContextInvalidated();
+      return;
+    }
     if (document.visibilityState === 'visible') {
       void refreshStatus();
     }
   }, POLL_INTERVAL_MS);
 
-  document.addEventListener('visibilitychange', () => {
+  onVisibilityChange = () => {
+    if (contextInvalidated || !isExtensionContextValid()) {
+      markContextInvalidated();
+      return;
+    }
     if (document.visibilityState === 'visible') {
       void refreshStatus();
     }
-  });
+  };
+  document.addEventListener('visibilitychange', onVisibilityChange);
 }
 
-void init();
+void init().catch((err) => {
+  if (!isContextInvalidatedError(err)) {
+    console.error('[GemBridge] Failed to initialize content script:', err);
+  }
+});

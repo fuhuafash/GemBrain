@@ -22,6 +22,19 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 
 const STORAGE_KEY = 'gemini_mcp_settings';
 
+export function isExtensionContextValid(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+}
+
+export function isContextInvalidatedError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /extension context invalidated|context invalidated/i.test(message);
+}
+
 export function normalizeProxyUrl(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, '');
   return trimmed || DEFAULT_SETTINGS.proxyUrl;
@@ -42,7 +55,18 @@ function migrateAutomationMode(stored: Record<string, unknown>): AutomationMode 
 }
 
 export async function getSettings(): Promise<ExtensionSettings> {
-  const raw = await chrome.storage.local.get(STORAGE_KEY);
+  if (!isExtensionContextValid()) {
+    return { ...DEFAULT_SETTINGS };
+  }
+  let raw: Record<string, unknown>;
+  try {
+    raw = await chrome.storage.local.get(STORAGE_KEY);
+  } catch (err) {
+    if (isContextInvalidatedError(err)) {
+      return { ...DEFAULT_SETTINGS };
+    }
+    throw err;
+  }
   const stored = (raw[STORAGE_KEY] ?? {}) as Record<string, unknown>;
   return {
     proxyUrl: normalizeProxyUrl(
@@ -80,20 +104,51 @@ export async function saveSettings(
         ? normalizeProxyUrl(partial.proxyUrl)
         : current.proxyUrl,
   };
-  await chrome.storage.local.set({ [STORAGE_KEY]: next });
+  if (!isExtensionContextValid()) {
+    return next;
+  }
+  try {
+    await chrome.storage.local.set({ [STORAGE_KEY]: next });
+  } catch (err) {
+    if (isContextInvalidatedError(err)) {
+      return next;
+    }
+    throw err;
+  }
   return next;
 }
 
 export function onSettingsChanged(cb: (settings: ExtensionSettings) => void): () => void {
+  if (!isExtensionContextValid()) {
+    return () => {};
+  }
   const listener = (
     changes: Record<string, chrome.storage.StorageChange>,
     areaName: string,
   ) => {
+    if (!isExtensionContextValid()) return;
     if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
-    void getSettings().then(cb);
+    void getSettings()
+      .then((next) => {
+        if (isExtensionContextValid()) {
+          cb(next);
+        }
+      })
+      .catch((err) => {
+        if (!isContextInvalidatedError(err)) {
+          console.debug('[GemBridge] Failed to read updated settings', err);
+        }
+      });
   };
   chrome.storage.onChanged.addListener(listener);
-  return () => chrome.storage.onChanged.removeListener(listener);
+  return () => {
+    if (!isExtensionContextValid()) return;
+    try {
+      chrome.storage.onChanged.removeListener(listener);
+    } catch {
+      // Context already invalidated.
+    }
+  };
 }
 
 function parseRgbLuminance(color: string): number | null {

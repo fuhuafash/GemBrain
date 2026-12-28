@@ -24,7 +24,12 @@ function showToast(msg: string): void {
 async function checkHealth(): Promise<void> {
   labelEl.textContent = '检查中…';
   const req: ExtensionRequest = { type: 'PROXY_HEALTH' };
-  const res = (await chrome.runtime.sendMessage(req)) as ExtensionResponse<HealthResponse>;
+  let res: ExtensionResponse<HealthResponse>;
+  try {
+    res = (await chrome.runtime.sendMessage(req)) as ExtensionResponse<HealthResponse>;
+  } catch {
+    res = { ok: false, error: '无法连接扩展后台服务，请重试' };
+  }
 
   if (res?.ok) {
     dotEl.className = 'dot ok';
