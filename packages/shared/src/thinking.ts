@@ -1,6 +1,11 @@
-import type { BridgeThinkingOption } from './types.js';
+import type { BridgeModelOption, BridgeThinkingOption } from './types.js';
 
 export type CanonicalThinkingTier = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export interface ParsedModelButtonLabel {
+  model: string;
+  thinkingLevel?: string;
+}
 
 export type ThinkingTargetIntent =
   | { kind: 'highest' }
@@ -365,4 +370,101 @@ export function resolveThinkingLevelSelection(
     downgraded: false,
     reason: '未找到匹配的思考等级',
   };
+}
+
+const BUILTIN_THINKING_SUFFIXES = [
+  'extra high',
+  'extra-high',
+  'x-high',
+  'xhigh',
+  'minimal',
+  'medium',
+  'high',
+  'low',
+  '极高',
+  '超高',
+  '极低',
+  '高',
+  '中',
+  '低',
+];
+
+export function splitModelAndThinkingLabel(
+  rawLabel: string,
+  availableModels?: BridgeModelOption[],
+  availableThinkingLevels?: BridgeThinkingOption[],
+): ParsedModelButtonLabel {
+  const trimmed = rawLabel.trim().replace(/\s+/g, ' ');
+  if (!trimmed) {
+    return { model: '' };
+  }
+
+  const lowerTrimmed = trimmed.toLowerCase();
+  const exactModel = availableModels?.find(
+    (m) => normalizeText(m.name) === lowerTrimmed,
+  );
+  if (exactModel) {
+    return { model: exactModel.name };
+  }
+
+  const suffixMap = new Map<string, string | undefined>();
+  if (availableThinkingLevels) {
+    for (const opt of availableThinkingLevels) {
+      const name = opt.name.trim();
+      if (!name) continue;
+      const key = normalizeText(name);
+      if (!suffixMap.has(key)) {
+        suffixMap.set(key, name);
+      }
+    }
+  }
+  for (const builtin of BUILTIN_THINKING_SUFFIXES) {
+    const key = normalizeText(builtin);
+    if (!suffixMap.has(key)) {
+      suffixMap.set(key, undefined);
+    }
+  }
+
+  const sortedSuffixes = Array.from(suffixMap.entries()).sort(
+    (a, b) => b[0].length - a[0].length,
+  );
+
+  for (const [lowerSuffix, canonicalOptionName] of sortedSuffixes) {
+    const tail = ` ${lowerSuffix}`;
+    if (!lowerTrimmed.endsWith(tail)) continue;
+    const rawPrefix = trimmed.slice(0, trimmed.length - lowerSuffix.length - 1).trim();
+    if (!rawPrefix) continue;
+    const rawSuffix = trimmed.slice(trimmed.length - lowerSuffix.length);
+    const matchedModel = availableModels?.find(
+      (m) => normalizeText(m.name) === normalizeText(rawPrefix),
+    );
+    return {
+      model: matchedModel ? matchedModel.name : rawPrefix,
+      thinkingLevel: canonicalOptionName ?? rawSuffix,
+    };
+  }
+
+  return { model: trimmed };
+}
+
+export function syncThinkingOptionSelection(
+  options: BridgeThinkingOption[] | undefined,
+  currentLevel?: string,
+): BridgeThinkingOption[] | undefined {
+  if (!options || options.length === 0 || !currentLevel?.trim()) {
+    return options;
+  }
+  const norm = normalizeText(currentLevel);
+  const matchIdx = options.findIndex(
+    (opt) =>
+      normalizeText(opt.name) === norm ||
+      (opt.id !== undefined && normalizeText(opt.id) === norm),
+  );
+  if (matchIdx < 0) {
+    return options;
+  }
+  return options.map((opt, idx) => ({
+    ...opt,
+    selected: idx === matchIdx,
+  }));
 }

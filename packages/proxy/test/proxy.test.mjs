@@ -688,3 +688,101 @@ test('McpManager cleans up failing/timed-out stdio server without hanging', asyn
   assert.match(status.error ?? '', /timed out/i);
   await manager.closeAll();
 });
+
+test('BridgeManager keeps availableThinkingLevels.selected synced with currentThinkingLevel', async () => {
+  const bridge = new BridgeManager();
+  const initialLevels = [
+    { name: '低', description: '快速、高效', selected: true, disabled: false },
+    { name: '中', description: '深度适中', selected: false, disabled: false },
+    { name: '高', description: '超级详尽', selected: false, disabled: false },
+  ];
+
+  // Seed tab with Neon / 低 and full thinking level list.
+  const firstWaiter = bridge.waitForNextJob(
+    {
+      tabId: 'tab_think',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: 'Neon',
+      currentThinkingLevel: '低',
+      availableThinkingLevels: initialLevels,
+    },
+    10000,
+  );
+
+  const askPromise = bridge.enqueueAsk({ prompt: 'switch high', thinkingLevel: 'high', timeoutMs: 10000 });
+  const job = await firstWaiter;
+  assert.ok(job);
+
+  // Simulate completeJob reporting only currentThinkingLevel = '高' without a fresh list.
+  bridge.completeJob(job.id, {
+    ok: true,
+    reply: 'OK',
+    currentModel: 'Neon',
+    currentThinkingLevel: '高',
+    durationMs: 40,
+  });
+  await askPromise;
+
+  const afterHigh = bridge.getStatus();
+  assert.equal(afterHigh.currentThinkingLevel, '高');
+  assert.deepEqual(
+    afterHigh.availableThinkingLevels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['低', false],
+      ['中', false],
+      ['高', true],
+    ],
+  );
+
+  // Poll reporting only currentThinkingLevel = '低' also updates selected flags.
+  const ac = new AbortController();
+  const secondWaiter = bridge.waitForNextJob(
+    {
+      tabId: 'tab_think',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: 'Neon',
+      currentThinkingLevel: '低',
+    },
+    10000,
+    ac.signal,
+  );
+  const afterLow = bridge.getStatus();
+  assert.equal(afterLow.currentThinkingLevel, '低');
+  assert.deepEqual(
+    afterLow.availableThinkingLevels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['低', true],
+      ['中', false],
+      ['高', false],
+    ],
+  );
+
+  // Switching models without thinking metadata clears stale thinking state.
+  const thirdWaiter = bridge.waitForNextJob(
+    {
+      tabId: 'tab_think',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: 'Helium',
+    },
+    10000,
+    ac.signal,
+  );
+  const afterModelSwitch = bridge.getStatus();
+  assert.equal(afterModelSwitch.currentModel, 'Helium');
+  assert.equal(afterModelSwitch.currentThinkingLevel, undefined);
+  assert.equal(afterModelSwitch.availableThinkingLevels, undefined);
+
+  ac.abort();
+  await secondWaiter;
+  await thirdWaiter;
+  bridge.close();
+});

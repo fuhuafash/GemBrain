@@ -1,5 +1,6 @@
 import {
   resolveThinkingLevelSelection,
+  splitModelAndThinkingLabel,
   type BridgeModelOption,
   type BridgeThinkingOption,
 } from '@gemini-mcp/shared';
@@ -40,6 +41,10 @@ export interface SiteAdapter {
   extractResponseMarkdown(responseEl: HTMLElement): string;
   startNewChat(): Promise<boolean>;
   getCurrentModel(): string | undefined;
+  getCurrentModelAndThinking(
+    knownModels?: BridgeModelOption[],
+    knownLevels?: BridgeThinkingOption[],
+  ): { model?: string; thinkingLevel?: string };
   readVisibleModelOptions(): BridgeModelOption[];
   readVisibleThinkingLevel(): string | undefined;
   readVisibleThinkingOptions(): BridgeThinkingOption[];
@@ -621,19 +626,33 @@ export class GeminiWebAdapter implements SiteAdapter {
     return null;
   }
 
-  getCurrentModel(): string | undefined {
+  getCurrentModelAndThinking(
+    knownModels?: BridgeModelOption[],
+    knownLevels?: BridgeThinkingOption[],
+  ): { model?: string; thinkingLevel?: string } {
     const btn = this.getModelMenuButton();
-    if (!btn) return undefined;
+    if (!btn) return {};
+    let rawLabel = '';
     const aria = (btn.getAttribute('aria-label') ?? '').trim();
     if (aria) {
       const colonIdx = Math.max(aria.lastIndexOf('：'), aria.lastIndexOf(':'));
       if (colonIdx >= 0) {
-        const extracted = aria.slice(colonIdx + 1).trim();
-        if (extracted) return extracted;
+        rawLabel = aria.slice(colonIdx + 1).trim();
       }
     }
-    const label = extractCleanSegments(btn).join(' ').trim();
-    return label || undefined;
+    if (!rawLabel) {
+      rawLabel = extractCleanSegments(btn).join(' ').trim();
+    }
+    if (!rawLabel) return {};
+    const parsed = splitModelAndThinkingLabel(rawLabel, knownModels, knownLevels);
+    return {
+      ...(parsed.model ? { model: parsed.model } : {}),
+      ...(parsed.thinkingLevel ? { thinkingLevel: parsed.thinkingLevel } : {}),
+    };
+  }
+
+  getCurrentModel(): string | undefined {
+    return this.getCurrentModelAndThinking().model;
   }
 
   readVisibleModelOptions(): BridgeModelOption[] {

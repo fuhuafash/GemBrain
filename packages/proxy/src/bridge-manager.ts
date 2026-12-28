@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type {
-  BridgeJob,
-  BridgeJobResult,
-  BridgeLastJobSummary,
-  BridgeStatus,
-  BridgeTabInfo,
+import {
+  syncThinkingOptionSelection,
+  type BridgeJob,
+  type BridgeJobResult,
+  type BridgeLastJobSummary,
+  type BridgeStatus,
+  type BridgeTabInfo,
 } from '@gemini-mcp/shared';
 
 const TAB_TTL_MS = 25000;
@@ -114,6 +115,12 @@ export class BridgeManager extends EventEmitter {
     } else if (!modelChanged) {
       availableThinkingLevels = prev?.availableThinkingLevels;
     }
+    if (currentThinkingLevel && availableThinkingLevels && availableThinkingLevels.length > 0) {
+      availableThinkingLevels = syncThinkingOptionSelection(
+        availableThinkingLevels,
+        currentThinkingLevel,
+      );
+    }
 
     this.tabs.set(info.tabId, {
       ...info,
@@ -123,14 +130,15 @@ export class BridgeManager extends EventEmitter {
       ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
       lastSeenAt: Date.now(),
     });
+    const thinkingLevelsChanged =
+      JSON.stringify(prev?.availableThinkingLevels) !== JSON.stringify(availableThinkingLevels);
     if (
       !wasConnected ||
       prev?.currentModel !== currentModel ||
       prev?.currentThinkingLevel !== currentThinkingLevel ||
       (info.availableModels !== undefined &&
         JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels)) ||
-      ((info.availableThinkingLevels !== undefined || modelChanged) &&
-        JSON.stringify(prev?.availableThinkingLevels) !== JSON.stringify(availableThinkingLevels))
+      thinkingLevelsChanged
     ) {
       this.emitChange();
     }
@@ -356,6 +364,16 @@ export class BridgeManager extends EventEmitter {
         }
         if (Array.isArray(rawResult.availableThinkingLevels)) {
           tab.availableThinkingLevels = rawResult.availableThinkingLevels;
+        }
+        if (
+          tab.currentThinkingLevel &&
+          tab.availableThinkingLevels &&
+          tab.availableThinkingLevels.length > 0
+        ) {
+          tab.availableThinkingLevels = syncThinkingOptionSelection(
+            tab.availableThinkingLevels,
+            tab.currentThinkingLevel,
+          );
         }
       }
     }

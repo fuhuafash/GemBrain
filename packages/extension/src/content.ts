@@ -2,6 +2,7 @@ import {
   buildSystemPrompt,
   formatBatchToolResults,
   parseToolCallBlock,
+  syncThinkingOptionSelection,
   type AggregatedTool,
   type BridgeJob,
   type BridgeJobResult,
@@ -96,6 +97,27 @@ async function init(): Promise<void> {
     }
     lastObservedModel = normalized;
   };
+
+  const syncCachedThinkingSelection = (level?: string): void => {
+    const normalized = level?.trim();
+    cachedThinkingLevel = normalized || undefined;
+    if (cachedThinkingLevel && cachedThinkingLevels && cachedThinkingLevels.length > 0) {
+      cachedThinkingLevels = syncThinkingOptionSelection(
+        cachedThinkingLevels,
+        cachedThinkingLevel,
+      );
+    }
+  };
+
+  const observeCurrentModelAndThinking = (): string | undefined => {
+    const observed = adapter.getCurrentModelAndThinking(cachedModels, cachedThinkingLevels);
+    syncObservedModel(observed.model);
+    if (observed.thinkingLevel) {
+      syncCachedThinkingSelection(observed.thinkingLevel);
+    }
+    return observed.model;
+  };
+
   let statusPollTimer: number | null = null;
   let scanTimer: number | null = null;
   let stabilityTimer: number | null = null;
@@ -106,18 +128,20 @@ async function init(): Promise<void> {
   document.addEventListener(
     'click',
     (ev) => {
+      if (!ev.isTrusted || bridgeJobActive) return;
       const target = ev.target;
       if (!(target instanceof Element)) return;
       if (!target.closest(MODEL_MENU_BUTTON_SELECTOR)) return;
       window.setTimeout(() => {
-        syncObservedModel(adapter.getCurrentModel());
+        if (bridgeJobActive) return;
+        observeCurrentModelAndThinking();
         const opts = adapter.readVisibleModelOptions();
         if (opts.length > 0) {
           cachedModels = opts;
         }
         const level = adapter.readVisibleThinkingLevel();
         if (level) {
-          cachedThinkingLevel = level;
+          syncCachedThinkingSelection(level);
         }
       }, 350);
     },
@@ -655,12 +679,12 @@ async function init(): Promise<void> {
         if (listed.availableModels.length > 0) {
           cachedModels = listed.availableModels;
         }
-        cachedThinkingLevel = listed.currentThinkingLevel;
         if (listed.availableThinkingLevels !== undefined) {
           cachedThinkingLevels = listed.availableThinkingLevels;
         } else {
           cachedThinkingLevels = undefined;
         }
+        syncCachedThinkingSelection(listed.currentThinkingLevel);
         return {
           ok: true,
           currentModel: listed.currentModel,
@@ -731,12 +755,16 @@ async function init(): Promise<void> {
           cachedThinkingLevel = undefined;
           cachedThinkingLevels = [];
         } else {
-          if (thinkingRes.currentThinkingLevel) {
-            cachedThinkingLevel = thinkingRes.currentThinkingLevel;
-          }
           if (thinkingRes.availableThinkingLevels !== undefined) {
             cachedThinkingLevels = thinkingRes.availableThinkingLevels;
           }
+          if (thinkingRes.currentThinkingLevel) {
+            syncCachedThinkingSelection(thinkingRes.currentThinkingLevel);
+          }
+        }
+        const modelAfterThinking = adapter.getCurrentModel();
+        if (modelAfterThinking) {
+          lastObservedModel = modelAfterThinking;
         }
         thinkingWarning = thinkingRes.warning;
       }
@@ -782,8 +810,7 @@ async function init(): Promise<void> {
         autoExecutedResponses.add(finalEl);
       }
 
-      const finalCurrentModel = adapter.getCurrentModel();
-      syncObservedModel(finalCurrentModel);
+      const finalCurrentModel = observeCurrentModelAndThinking();
       return {
         ok: true,
         reply,
@@ -818,8 +845,7 @@ async function init(): Promise<void> {
 
     while (!contextInvalidated && isExtensionContextValid()) {
       try {
-        const currentModel = adapter.getCurrentModel();
-        syncObservedModel(currentModel);
+        const currentModel = observeCurrentModelAndThinking();
         const res = await requestProxy<{ job: BridgeJob | null }>({
           type: 'BRIDGE_POLL',
           tabId,

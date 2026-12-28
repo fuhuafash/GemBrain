@@ -10,6 +10,8 @@ import {
   formatBatchToolResults,
   classifyThinkingOptionRank,
   resolveThinkingLevelSelection,
+  splitModelAndThinkingLabel,
+  syncThinkingOptionSelection,
 } from '../dist/index.js';
 
 test('parseToolCalls parses single mcp-call block with server__tool syntax', () => {
@@ -243,4 +245,61 @@ test('resolveThinkingLevelSelection matches tiers, downgrades cleanly, and suppo
     resolveThinkingLevelSelection('high', [{ name: '高', disabled: true }]).matched,
     null,
   );
+});
+
+test('splitModelAndThinkingLabel strips thinking suffixes without splitting exact model names', () => {
+  const models = [
+    { name: '自动', selected: false, disabled: false },
+    { name: 'Neon', selected: true, disabled: false },
+    { name: 'Gemini 3.1 Pro', selected: false, disabled: false },
+    { name: 'Fast Low', selected: false, disabled: false },
+  ];
+  const levels = [
+    { id: 't-low', name: '低', selected: true, disabled: false },
+    { id: 't-high', name: '高', selected: false, disabled: false },
+  ];
+
+  assert.deepEqual(splitModelAndThinkingLabel('Neon', models, levels), { model: 'Neon' });
+  assert.deepEqual(splitModelAndThinkingLabel('Neon 高', models, levels), {
+    model: 'Neon',
+    thinkingLevel: '高',
+  });
+  assert.deepEqual(splitModelAndThinkingLabel('Neon High', models, levels), {
+    model: 'Neon',
+    thinkingLevel: 'High',
+  });
+  assert.deepEqual(splitModelAndThinkingLabel('Gemini 3.1 Pro High', models, levels), {
+    model: 'Gemini 3.1 Pro',
+    thinkingLevel: 'High',
+  });
+  assert.deepEqual(splitModelAndThinkingLabel('自动', models, levels), { model: '自动' });
+  // Model name that naturally ends with a tier word must stay intact when matched exactly.
+  assert.deepEqual(splitModelAndThinkingLabel('Fast Low', models, levels), { model: 'Fast Low' });
+});
+
+test('syncThinkingOptionSelection updates selected flags or leaves unmatched lists unchanged', () => {
+  const levels = [
+    { id: 't-low', name: '低', selected: true, disabled: false },
+    { id: 't-med', name: '中', selected: false, disabled: false },
+    { id: 't-high', name: '高', selected: false, disabled: false },
+  ];
+
+  const switched = syncThinkingOptionSelection(levels, '高');
+  assert.deepEqual(
+    switched.map((opt) => [opt.name, opt.selected]),
+    [
+      ['低', false],
+      ['中', false],
+      ['高', true],
+    ],
+  );
+  // Original array must not be mutated.
+  assert.equal(levels[0].selected, true);
+
+  const byId = syncThinkingOptionSelection(levels, 't-med');
+  assert.equal(byId[1].selected, true);
+  assert.equal(byId[0].selected, false);
+
+  const unmatched = syncThinkingOptionSelection(levels, 'nonexistent');
+  assert.equal(unmatched, levels);
 });
