@@ -316,9 +316,17 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
 
     await agyClient.connect(transport);
     const listed = await agyClient.listTools();
-    assert.ok(listed.tools.some((t) => t.name === 'gemini_web_status'));
-    assert.ok(listed.tools.some((t) => t.name === 'gemini_web_ask'));
-    assert.ok(listed.tools.some((t) => t.name === 'gemini_web_new_chat'));
+    const statusTool = listed.tools.find((t) => t.name === 'gemini_web_status');
+    const askTool = listed.tools.find((t) => t.name === 'gemini_web_ask');
+    const newChatTool = listed.tools.find((t) => t.name === 'gemini_web_new_chat');
+    assert.ok(statusTool);
+    assert.ok(askTool);
+    assert.ok(newChatTool);
+    assert.equal(statusTool.annotations?.readOnlyHint, true);
+    assert.equal(statusTool.annotations?.destructiveHint, false);
+    assert.equal(statusTool.annotations?.idempotentHint, true);
+    assert.equal(askTool.annotations?.destructiveHint, false);
+    assert.equal(newChatTool.annotations?.destructiveHint, false);
 
     const statusCall = await agyClient.callTool({
       name: 'gemini_web_status',
@@ -421,7 +429,12 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
   const targetDir = path.join(tmpDir, 'plugins', 'gemini-web-advisor');
 
   try {
-    execFileSync(process.execPath, [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3098']);
+    const installOutput = execFileSync(
+      process.execPath,
+      [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3098'],
+      { encoding: 'utf-8' },
+    );
+    assert.match(installOutput, /gemini-web-advisor_gemini-web\/\*/);
 
     assert.ok(fs.existsSync(path.join(targetDir, 'plugin.json')));
     assert.ok(fs.existsSync(path.join(targetDir, 'mcp_config.json')));

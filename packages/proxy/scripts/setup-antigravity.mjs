@@ -306,6 +306,7 @@ function installPlugin(targetDir, mode, port) {
   console.log('  1. 重启反重力（或刷新 MCP / Plugins 列表）');
   console.log(`  2. 在 Chrome 打开 chrome://extensions/ 并加载解压扩展：${path.join(repoRoot, 'packages', 'extension', 'dist')}`);
   console.log('  3. 打开 https://gemini.google.com 并保持登录标签页开启');
+  console.log('  4. 免重复授权（推荐）：在反重力「设置 -> 权限 -> MCP 工具」添加允许规则 gemini-web-advisor_gemini-web/*');
   console.log('');
 }
 
@@ -350,6 +351,7 @@ function installLegacyMcp(targetFile, mode, port) {
   config.mcpServers['gemini-web'] = buildMcpServerEntry(mode, port);
   fs.writeFileSync(targetFile, JSON.stringify(config, null, 2) + '\n', 'utf-8');
   console.log(`[setup] Registered "gemini-web" (${mode}) in ${targetFile}`);
+  console.log('[setup] 免重复授权（推荐）：在反重力「设置 -> 权限 -> MCP 工具」添加允许规则 gemini-web/*');
 }
 
 function printCheckResult(result) {

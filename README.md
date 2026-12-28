@@ -45,6 +45,7 @@ npm install && npm run build
 > - 仅安装反重力插件：`npm run setup:antigravity`
 > - 卸载插件：`npm run uninstall:antigravity`
 > - 仅注册 MCP 工具，不装外置大脑规则：`npm run setup:antigravity -- --legacy-mcp`
+> - 免重复授权：在反重力 **设置 -> 权限 -> 工具权限 -> MCP 工具** 中添加允许规则 `gemini-web-advisor_gemini-web/*`（或在首次弹窗时选择「始终允许」）
 
 ### 3️⃣ 加载 Chrome 扩展
 

@@ -20,6 +20,13 @@ export const BRIDGE_TOOLS = [
     name: 'gemini_web_status',
     description:
       'Check whether a Gemini Web browser tab (gemini.google.com) is currently connected and report currentModel, availableModels, currentThinkingLevel, and availableThinkingLevels.',
+    annotations: {
+      title: 'Check Gemini Web Bridge Status',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -36,6 +43,13 @@ export const BRIDGE_TOOLS = [
     name: 'gemini_web_ask',
     description:
       'Send a prompt to the connected Gemini Web browser tab (using your existing web subscription/quota) and return its complete Markdown response.',
+    annotations: {
+      title: 'Ask Gemini Web',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -70,6 +84,13 @@ export const BRIDGE_TOOLS = [
   {
     name: 'gemini_web_new_chat',
     description: 'Open a fresh conversation in the connected Gemini Web browser tab.',
+    annotations: {
+      title: 'Start New Gemini Web Chat',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
       properties: {},
