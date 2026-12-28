@@ -1,5 +1,5 @@
 import { formatToolResult, type ParsedToolCall, type ToolCallResult } from '@gemini-mcp/shared';
-import type { AutomationMode } from './storage.js';
+import { syncHostTheme, type AutomationMode } from './storage.js';
 
 export type CardState = 'ready' | 'running' | 'done' | 'error' | 'skipped';
 
@@ -31,22 +31,20 @@ const CARD_STYLES = `
   --red: #ff3b30;
   --code-bg: rgba(0, 0, 0, 0.04);
 }
-@media (prefers-color-scheme: dark) {
-  :host {
-    --glass-bg: rgba(34, 34, 38, 0.76);
-    --glass-border: rgba(255, 255, 255, 0.12);
-    --glass-shadow: 0 4px 18px rgba(0, 0, 0, 0.32), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
-    --text-primary: #f5f5f7;
-    --text-secondary: #a1a1a6;
-    --surface-subtle: rgba(255, 255, 255, 0.08);
-    --surface-hover: rgba(255, 255, 255, 0.14);
-    --accent: #0a84ff;
-    --accent-hover: #409cff;
-    --green: #30d158;
-    --orange: #ff9f0a;
-    --red: #ff453a;
-    --code-bg: rgba(0, 0, 0, 0.36);
-  }
+:host([data-theme="dark"]) {
+  --glass-bg: rgba(34, 34, 38, 0.76);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 4px 18px rgba(0, 0, 0, 0.32), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1a6;
+  --surface-subtle: rgba(255, 255, 255, 0.08);
+  --surface-hover: rgba(255, 255, 255, 0.14);
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --green: #30d158;
+  --orange: #ff9f0a;
+  --red: #ff453a;
+  --code-bg: rgba(0, 0, 0, 0.36);
 }
 * {
   box-sizing: border-box;
@@ -217,6 +215,7 @@ export class ToolCard {
   private lastResult: ToolCallResult | null = null;
   private runningPromise: Promise<ToolCallResult> | null = null;
   private detailsExpanded = false;
+  private stopThemeSync: () => void;
 
   constructor(call: ParsedToolCall, callbacks: ToolCardCallbacks) {
     this.call = call;
@@ -224,6 +223,7 @@ export class ToolCard {
 
     this.host = document.createElement('div');
     this.host.setAttribute('data-gemini-mcp-card', call.id);
+    this.stopThemeSync = syncHostTheme(this.host);
     const shadow = this.host.attachShadow({ mode: 'open' });
 
     const style = document.createElement('style');
@@ -247,7 +247,7 @@ export class ToolCard {
     if (call.serverName) {
       const serverSpan = document.createElement('span');
       serverSpan.className = 'server-dim';
-      serverSpan.textContent = `${call.serverName} · `;
+      serverSpan.textContent = `${call.serverName} / `;
       toolLabel.append(serverSpan, document.createTextNode(call.toolName));
     } else {
       toolLabel.textContent = call.toolName;
@@ -296,6 +296,10 @@ export class ToolCard {
 
   getLastResult(): ToolCallResult | null {
     return this.lastResult;
+  }
+
+  dispose(): void {
+    this.stopThemeSync();
   }
 
   refreshMode(): void {
@@ -410,7 +414,7 @@ export class ToolCard {
         this.resultSection.hidden = false;
         this.setVisualState(
           ok ? 'done' : 'error',
-          ok ? `✓ ${res.durationMs}ms` : `失败 · ${res.durationMs}ms`,
+          ok ? `✓ ${res.durationMs}ms` : `失败 ${res.durationMs}ms`,
         );
         if (!ok) {
           this.detailsExpanded = true;

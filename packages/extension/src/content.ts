@@ -234,6 +234,37 @@ async function init(): Promise<void> {
     historicalResponses.add(el);
   }
 
+  // Track SPA navigation vs user/bridge submissions so switching to old chats never replays tool calls.
+  let lastUrl = window.location.href;
+  let historyHydrationUntil = 0;
+  let lastUserSubmitAt = 0;
+  let bridgeJobActive = false;
+
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const target = ev.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('button.send-button, button[data-test-id="send-button"], button[aria-label*="Send" i], button[aria-label*="发送"], button[aria-label*="提交"]')) {
+        lastUserSubmitAt = Date.now();
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'keydown',
+    (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        const input = adapter.getInputElement();
+        if (input && ev.target instanceof Node && input.contains(ev.target)) {
+          lastUserSubmitAt = Date.now();
+        }
+      }
+    },
+    true,
+  );
+
   let stabilityTimer: number | null = null;
 
   const scheduleAutoCheck = () => {
@@ -264,10 +295,37 @@ async function init(): Promise<void> {
 
   const scanResponses = (): void => {
     const now = Date.now();
+
+    // Detect SPA route changes to avoid auto-executing loaded history turns.
+    if (window.location.href !== lastUrl) {
+      lastUrl = window.location.href;
+      if (!bridgeJobActive && now - lastUserSubmitAt > 5000) {
+        historyHydrationUntil = now + 2000;
+      }
+    }
+
+    // Prune detached DOM references in long-running SPA sessions.
+    for (const card of allCards) {
+      if (!card.host.isConnected) {
+        card.dispose();
+        allCards.delete(card);
+      }
+    }
+    for (const el of collapsedBlocks.keys()) {
+      if (!el.isConnected) {
+        collapsedBlocks.delete(el);
+      }
+    }
+
+    const hydratingHistory = now < historyHydrationUntil;
     const streaming = adapter.isStreaming();
     const responses = adapter.getResponses();
 
     for (const responseEl of responses) {
+      if (hydratingHistory) {
+        historicalResponses.add(responseEl);
+      }
+
       const blocks = adapter.extractCodeBlocks(responseEl);
       let cardsInResponse = responseCards.get(responseEl);
       if (!cardsInResponse) {
@@ -373,6 +431,7 @@ async function init(): Promise<void> {
 
   const waitForGeminiReply = async (
     beforeCount: number,
+    beforeLastEl: HTMLElement | null,
     beforeLastText: string,
     timeoutMs: number,
     jobId: string,
@@ -387,18 +446,23 @@ async function init(): Promise<void> {
       await sleep(300);
       const responses = adapter.getResponses();
       if (!targetEl) {
-        if (responses.length > beforeCount) {
-          targetEl = responses[responses.length - 1];
-        } else if (responses.length > 0) {
-          const candidate = responses[responses.length - 1];
-          const text = (candidate.textContent ?? '').trim();
+        const latest = responses.length > 0 ? responses[responses.length - 1] : null;
+        if (responses.length > beforeCount || (latest && latest !== beforeLastEl)) {
+          targetEl = latest;
+        } else if (latest) {
+          const text = (latest.textContent ?? '').trim();
           if (text && text !== beforeLastText) {
-            targetEl = candidate;
+            targetEl = latest;
           }
         }
-        if (targetEl && !announcedGenerating) {
-          announcedGenerating = true;
-          void reportProgress(jobId, 'Gemini 生成中…');
+        if (targetEl) {
+          // Never auto-execute tool blocks inside a bridge response requested by Antigravity.
+          historicalResponses.add(targetEl);
+          autoExecutedResponses.add(targetEl);
+          if (!announcedGenerating) {
+            announcedGenerating = true;
+            void reportProgress(jobId, 'Gemini 生成中…');
+          }
         }
         continue;
       }
@@ -426,6 +490,7 @@ async function init(): Promise<void> {
 
   const handleBridgeJob = async (job: BridgeJob): Promise<BridgeJobResult> => {
     const startedAt = Date.now();
+    bridgeJobActive = true;
     try {
       if (job.type === 'new_chat') {
         await reportProgress(job.id, '正在开启新对话…');
@@ -441,7 +506,14 @@ async function init(): Promise<void> {
 
       if (job.newChat) {
         await reportProgress(job.id, '正在开启新对话…');
-        await adapter.startNewChat();
+        const opened = await adapter.startNewChat();
+        if (!opened && adapter.getResponses().length > 0) {
+          return {
+            ok: false,
+            error: '未能开启新对话，已取消在当前对话中继续提问。',
+            durationMs: Date.now() - startedAt,
+          };
+        }
         await sleep(300);
       } else if (adapter.getDraftText().length > 0) {
         return {
@@ -453,8 +525,8 @@ async function init(): Promise<void> {
 
       const beforeResponses = adapter.getResponses();
       const beforeCount = beforeResponses.length;
-      const beforeLastText =
-        beforeCount > 0 ? (beforeResponses[beforeCount - 1].textContent ?? '').trim() : '';
+      const beforeLastEl = beforeCount > 0 ? beforeResponses[beforeCount - 1] : null;
+      const beforeLastText = beforeLastEl ? (beforeLastEl.textContent ?? '').trim() : '';
 
       await reportProgress(job.id, '正在向 Gemini 提问…');
       const inserted = adapter.insertText(job.prompt, 'replace');
@@ -478,15 +550,18 @@ async function init(): Promise<void> {
 
       const reply = await waitForGeminiReply(
         beforeCount,
+        beforeLastEl,
         beforeLastText,
         Math.max(10000, job.timeoutMs - 5000),
         job.id,
       );
 
-      // Protect bridge-triggered responses from duplicate auto-execution if undesired.
+      // Always protect bridge-triggered responses from duplicate auto-execution.
       const finalResponses = adapter.getResponses();
-      if (finalResponses.length > 0 && settings.automationMode !== 'auto') {
-        historicalResponses.add(finalResponses[finalResponses.length - 1]);
+      if (finalResponses.length > 0) {
+        const finalEl = finalResponses[finalResponses.length - 1];
+        historicalResponses.add(finalEl);
+        autoExecutedResponses.add(finalEl);
       }
 
       return {
@@ -500,6 +575,8 @@ async function init(): Promise<void> {
         error: err instanceof Error ? err.message : String(err),
         durationMs: Date.now() - startedAt,
       };
+    } finally {
+      bridgeJobActive = false;
     }
   };
 

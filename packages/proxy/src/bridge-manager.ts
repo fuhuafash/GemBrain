@@ -23,6 +23,7 @@ interface PendingJob {
 interface PollWaiter {
   tabId: string;
   timer: NodeJS.Timeout;
+  cleanup: () => void;
   resolve: (job: BridgeJob | null) => void;
 }
 
@@ -35,8 +36,16 @@ export class BridgeManager extends EventEmitter {
   private closed = false;
 
   private pruneTabs(now = Date.now()): void {
+    const busyTabIds = new Set<string>();
+    for (const pending of this.activeJobs.values()) {
+      if (pending.claimedBy) busyTabIds.add(pending.claimedBy);
+    }
     let removed = false;
     for (const [id, tab] of this.tabs.entries()) {
+      if (busyTabIds.has(id)) {
+        tab.lastSeenAt = now;
+        continue;
+      }
       if (now - tab.lastSeenAt > TAB_TTL_MS) {
         this.tabs.delete(id);
         removed = true;
@@ -89,19 +98,36 @@ export class BridgeManager extends EventEmitter {
   private dispatchToWaiters(): void {
     while (this.queue.length > 0 && this.waiters.length > 0) {
       const waiter = this.waiters.shift()!;
-      clearTimeout(waiter.timer);
+      waiter.cleanup();
       const job = this.claimNextJob(waiter.tabId);
       waiter.resolve(job);
     }
   }
 
+  private cancelWaiter(waiter: PollWaiter): void {
+    const idx = this.waiters.indexOf(waiter);
+    if (idx >= 0) {
+      this.waiters.splice(idx, 1);
+    }
+    waiter.cleanup();
+    waiter.resolve(null);
+  }
+
   waitForNextJob(
     tabInfo: Omit<BridgeTabInfo, 'lastSeenAt'>,
     timeoutMs = 20000,
+    signal?: AbortSignal,
   ): Promise<BridgeJob | null> {
-    if (this.closed) return Promise.resolve(null);
+    if (this.closed || signal?.aborted) return Promise.resolve(null);
     this.pruneTabs();
     this.recordTab(tabInfo);
+
+    // Replace any stale duplicate waiter belonging to the same tab.
+    for (let i = this.waiters.length - 1; i >= 0; i--) {
+      if (this.waiters[i].tabId === tabInfo.tabId) {
+        this.cancelWaiter(this.waiters[i]);
+      }
+    }
 
     const immediate = this.claimNextJob(tabInfo.tabId);
     if (immediate) {
@@ -110,15 +136,25 @@ export class BridgeManager extends EventEmitter {
 
     const clampedTimeout = Math.max(1000, Math.min(timeoutMs, 25000));
     return new Promise<BridgeJob | null>((resolve) => {
+      const onAbort = () => {
+        this.cancelWaiter(waiter);
+      };
+
       const waiter: PollWaiter = {
         tabId: tabInfo.tabId,
         timer: setTimeout(() => {
-          const idx = this.waiters.indexOf(waiter);
-          if (idx >= 0) this.waiters.splice(idx, 1);
-          resolve(null);
+          this.cancelWaiter(waiter);
         }, clampedTimeout),
+        cleanup: () => {
+          clearTimeout(waiter.timer);
+          signal?.removeEventListener('abort', onAbort);
+        },
         resolve,
       };
+
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
       this.waiters.push(waiter);
     });
   }
@@ -213,6 +249,10 @@ export class BridgeManager extends EventEmitter {
     const pending = this.activeJobs.get(jobId);
     if (!pending) return false;
     pending.phase = phase.trim() || pending.phase;
+    if (pending.claimedBy) {
+      const tab = this.tabs.get(pending.claimedBy);
+      if (tab) tab.lastSeenAt = Date.now();
+    }
     this.emitChange();
     return true;
   }
@@ -223,6 +263,10 @@ export class BridgeManager extends EventEmitter {
     clearTimeout(pending.timer);
     this.activeJobs.delete(jobId);
     this.queue = this.queue.filter((q) => q.id !== jobId);
+    if (pending.claimedBy) {
+      const tab = this.tabs.get(pending.claimedBy);
+      if (tab) tab.lastSeenAt = Date.now();
+    }
 
     const durationMs =
       typeof rawResult.durationMs === 'number' && rawResult.durationMs >= 0
@@ -250,7 +294,7 @@ export class BridgeManager extends EventEmitter {
   close(): void {
     this.closed = true;
     for (const waiter of this.waiters) {
-      clearTimeout(waiter.timer);
+      waiter.cleanup();
       waiter.resolve(null);
     }
     this.waiters = [];

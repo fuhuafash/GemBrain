@@ -50,7 +50,7 @@ npm run setup:antigravity
 2. 点击 **加载已解压的扩展程序**，选择本仓库的 `packages/extension/dist`
 3. 打开 [https://gemini.google.com](https://gemini.google.com) 并保持登录标签页开启
 
-右下角出现绿点毛玻璃 **Gemini MCP** 胶囊即表示就绪。
+右下角出现绿点毛玻璃 **GemBridge** 胶囊即表示就绪。
 
 ## 🧠 外置大脑工具与触发策略
 

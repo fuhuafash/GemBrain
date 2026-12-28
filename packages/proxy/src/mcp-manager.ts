@@ -134,8 +134,11 @@ export class McpManager extends EventEmitter {
     }
   }
 
-  private async connectStdio(name: string, config: StdioServerConfig): Promise<Client> {
-    const client = this.createClient();
+  private async connectStdio(
+    name: string,
+    config: StdioServerConfig,
+    client = this.createClient(),
+  ): Promise<Client> {
     const transport = new StdioClientTransport({
       command: config.command,
       args: config.args,
@@ -157,8 +160,10 @@ export class McpManager extends EventEmitter {
     return client;
   }
 
-  private async connectStreamableHttp(config: RemoteServerConfig): Promise<Client> {
-    const client = this.createClient();
+  private async connectStreamableHttp(
+    config: RemoteServerConfig,
+    client = this.createClient(),
+  ): Promise<Client> {
     const url = new URL(config.url);
     const transport = new StreamableHTTPClientTransport(
       url,
@@ -168,8 +173,10 @@ export class McpManager extends EventEmitter {
     return client;
   }
 
-  private async connectSse(config: RemoteServerConfig): Promise<Client> {
-    const client = this.createClient();
+  private async connectSse(
+    config: RemoteServerConfig,
+    client = this.createClient(),
+  ): Promise<Client> {
     const url = new URL(config.url);
     const options: { requestInit?: RequestInit } = {};
     if (config.headers && Object.keys(config.headers).length > 0) {
@@ -202,44 +209,51 @@ export class McpManager extends EventEmitter {
     }
 
     const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    let client: Client | undefined;
     try {
-      let client: Client;
       if (isStdioConfig(config)) {
-        client = await withTimeout(
-          this.connectStdio(name, config),
+        client = this.createClient();
+        await withTimeout(
+          this.connectStdio(name, config, client),
           timeoutMs,
           `Connecting to stdio server "${name}"`,
         );
         managed.transportType = 'stdio';
       } else if (transportType === 'streamable-http') {
-        client = await withTimeout(
-          this.connectStreamableHttp(config),
+        client = this.createClient();
+        await withTimeout(
+          this.connectStreamableHttp(config, client),
           timeoutMs,
           `Connecting to streamable-http server "${name}"`,
         );
         managed.transportType = 'streamable-http';
       } else if (transportType === 'sse') {
-        client = await withTimeout(
-          this.connectSse(config),
+        client = this.createClient();
+        await withTimeout(
+          this.connectSse(config, client),
           timeoutMs,
           `Connecting to sse server "${name}"`,
         );
         managed.transportType = 'sse';
       } else {
         // Auto-detect remote transport: try Streamable HTTP first, fall back to legacy SSE.
+        const streamClient = this.createClient();
+        client = streamClient;
         try {
-          client = await withTimeout(
-            this.connectStreamableHttp(config),
+          await withTimeout(
+            this.connectStreamableHttp(config, streamClient),
             timeoutMs,
             `Connecting to streamable-http server "${name}"`,
           );
           managed.transportType = 'streamable-http';
         } catch (streamErr) {
+          await this.closeClient(streamClient);
           this.logger(
             `[${name}] Streamable HTTP failed (${buildErrorMessage(streamErr)}), falling back to SSE...`,
           );
-          client = await withTimeout(
-            this.connectSse(config),
+          client = this.createClient();
+          await withTimeout(
+            this.connectSse(config, client),
             timeoutMs,
             `Connecting to sse server "${name}"`,
           );
@@ -272,6 +286,8 @@ export class McpManager extends EventEmitter {
         `[${name}] connected via ${managed.transportType} (${managed.tools.length} tools)`,
       );
     } catch (err) {
+      await this.closeClient(client);
+      managed.client = undefined;
       managed.state = 'error';
       managed.error = buildErrorMessage(err);
       managed.tools = [];

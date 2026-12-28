@@ -261,18 +261,30 @@ export function createProxyServer(
             timeoutMs?: number;
           }>(req);
           const tabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : 'default';
-          const job = await bridge.waitForNextJob(
-            {
-              tabId,
-              url: typeof body.url === 'string' ? body.url : '',
-              title: typeof body.title === 'string' ? body.title : '',
-              streaming: Boolean(body.streaming),
-              hasDraft: Boolean(body.hasDraft),
-            },
-            typeof body.timeoutMs === 'number' ? body.timeoutMs : 20000,
-          );
-          if (!res.writableEnded) {
-            sendJson(res, 200, { job });
+          const ac = new AbortController();
+          const onClose = () => {
+            if (!res.writableEnded) {
+              ac.abort();
+            }
+          };
+          res.once('close', onClose);
+          try {
+            const job = await bridge.waitForNextJob(
+              {
+                tabId,
+                url: typeof body.url === 'string' ? body.url : '',
+                title: typeof body.title === 'string' ? body.title : '',
+                streaming: Boolean(body.streaming),
+                hasDraft: Boolean(body.hasDraft),
+              },
+              typeof body.timeoutMs === 'number' ? body.timeoutMs : 20000,
+              ac.signal,
+            );
+            if (!res.writableEnded) {
+              sendJson(res, 200, { job });
+            }
+          } finally {
+            res.off('close', onClose);
           }
           return;
         }

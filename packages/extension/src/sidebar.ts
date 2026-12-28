@@ -1,5 +1,5 @@
 import type { BridgeStatus, ServerStatus, StatusResponse } from '@gemini-mcp/shared';
-import type { AutomationMode, ExtensionSettings } from './storage.js';
+import { syncHostTheme, type AutomationMode, type ExtensionSettings } from './storage.js';
 
 export interface SidebarCallbacks {
   onRefresh: () => Promise<void>;
@@ -34,26 +34,24 @@ const UI_STYLES = `
   --seg-active: #ffffff;
   --input-bg: rgba(120, 120, 128, 0.12);
 }
-@media (prefers-color-scheme: dark) {
-  :host {
-    --glass-bg: rgba(28, 28, 30, 0.82);
-    --card-bg: rgba(44, 44, 46, 0.72);
-    --glass-border: rgba(255, 255, 255, 0.14);
-    --separator: rgba(255, 255, 255, 0.08);
-    --shadow: 0 22px 54px rgba(0, 0, 0, 0.5), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-    --pill-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
-    --text-primary: #f5f5f7;
-    --text-secondary: #aeaeb2;
-    --text-tertiary: #8e8e93;
-    --accent: #0a84ff;
-    --accent-hover: #409cff;
-    --green: #30d158;
-    --orange: #ff9f0a;
-    --red: #ff453a;
-    --track: rgba(120, 120, 128, 0.34);
-    --seg-active: #636366;
-    --input-bg: rgba(120, 120, 128, 0.24);
-  }
+:host([data-theme="dark"]) {
+  --glass-bg: rgba(28, 28, 30, 0.82);
+  --card-bg: rgba(44, 44, 46, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --separator: rgba(255, 255, 255, 0.08);
+  --shadow: 0 22px 54px rgba(0, 0, 0, 0.5), inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  --pill-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.16);
+  --text-primary: #f5f5f7;
+  --text-secondary: #aeaeb2;
+  --text-tertiary: #8e8e93;
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --green: #30d158;
+  --orange: #ff9f0a;
+  --red: #ff453a;
+  --track: rgba(120, 120, 128, 0.34);
+  --seg-active: #636366;
+  --input-bg: rgba(120, 120, 128, 0.24);
 }
 * {
   box-sizing: border-box;
@@ -532,7 +530,7 @@ export class Sidebar {
     this.pillDot = document.createElement('span');
     this.pillDot.className = 'dot';
     this.pillText = document.createElement('span');
-    this.pillText.textContent = 'Gemini MCP';
+    this.pillText.textContent = 'GemBridge';
     this.pill.append(this.pillDot, this.pillText);
     this.pill.addEventListener('click', () => this.setOpen(!this.isOpen));
 
@@ -546,7 +544,7 @@ export class Sidebar {
     const brand = document.createElement('div');
     brand.className = 'brand';
     const title = document.createElement('span');
-    title.textContent = 'Gemini MCP';
+    title.textContent = 'GemBridge';
     this.statusChip = document.createElement('span');
     this.statusChip.className = 'status-chip';
     this.statusChip.textContent = '未连接';
@@ -737,11 +735,12 @@ export class Sidebar {
 
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'toast';
-    this.toastEl.textContent = '默认全自动 · 草稿防覆盖已开启';
+    this.toastEl.textContent = this.getIdleToastText();
 
     this.popover.append(header, body, this.toastEl);
     shadow.append(this.pill, this.popover);
     document.body.appendChild(this.host);
+    syncHostTheme(this.host);
 
     this.syncModeVisual();
   }
@@ -785,6 +784,16 @@ export class Sidebar {
     void this.callbacks.onUpdateSettings({ panelOpen: open });
   }
 
+  private getModeLabel(): string {
+    if (this.currentSettings.automationMode === 'auto') return '全自动';
+    if (this.currentSettings.automationMode === 'confirm') return '轻确认';
+    return '手动';
+  }
+
+  private getIdleToastText(): string {
+    return `当前模式：${this.getModeLabel()}（草稿防覆盖已开启）`;
+  }
+
   private syncModeVisual(): void {
     for (const [mode, btn] of this.segButtons.entries()) {
       btn.classList.toggle('active', this.currentSettings.automationMode === mode);
@@ -801,7 +810,7 @@ export class Sidebar {
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     if (durationMs > 0) {
       this.toastTimer = window.setTimeout(() => {
-        this.toastEl.textContent = '默认全自动 · 草稿防覆盖已开启';
+        this.toastEl.textContent = this.getIdleToastText();
       }, durationMs);
     }
   }
@@ -809,6 +818,7 @@ export class Sidebar {
   updateSettings(settings: ExtensionSettings): void {
     this.currentSettings = settings;
     this.syncModeVisual();
+    this.toastEl.textContent = this.getIdleToastText();
     this.collapseInput.checked = settings.collapseCodeBlocks;
     if (document.activeElement !== this.proxyUrlInput) {
       this.proxyUrlInput.value = settings.proxyUrl;
@@ -819,6 +829,7 @@ export class Sidebar {
     if (document.activeElement !== this.maxCharsInput) {
       this.maxCharsInput.value = String(settings.maxOutputChars);
     }
+    this.updatePillAndBridge();
     this.renderServers();
   }
 
@@ -864,23 +875,17 @@ export class Sidebar {
     this.pill.className = 'pill';
     if (!online) {
       this.pillDot.className = 'dot';
-      this.pillText.textContent = 'Gemini MCP · 未连接';
+      this.pillText.textContent = 'GemBridge 未连接';
       this.bridgeMain.textContent = '未连接本地服务';
       this.bridgeSub.textContent = '双击 start-gemini-mcp.cmd 或在反重力触发调用';
       return;
     }
 
-    const modeLabel =
-      this.currentSettings.automationMode === 'auto'
-        ? '全自动'
-        : this.currentSettings.automationMode === 'confirm'
-          ? '轻确认'
-          : '手动';
-
+    const modeLabel = this.getModeLabel();
     this.pillDot.className = 'dot ok';
-    this.pillText.textContent = `Gemini MCP · ${modeLabel}`;
+    this.pillText.textContent = `GemBridge ${modeLabel}`;
 
-    this.bridgeMain.textContent = '已就绪 · 等待反重力调用';
+    this.bridgeMain.textContent = '已就绪，等待反重力调用';
     if (bridge?.lastJobSummary) {
       const sec = (bridge.lastJobSummary.durationMs / 1000).toFixed(1);
       this.bridgeSub.textContent = bridge.lastJobSummary.ok

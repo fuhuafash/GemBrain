@@ -30,16 +30,19 @@ async function isProxyHealthy(): Promise<boolean> {
   }
 }
 
-async function ensureProxyRunning(): Promise<void> {
+let startingProxyPromise: Promise<void> | null = null;
+
+async function startProxyAndWait(): Promise<void> {
   if (await isProxyHealthy()) return;
 
   const parsed = new URL(proxyUrl);
   const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
   if (!isLocal) {
-    throw new Error(`Remote Gemini MCP Proxy is unreachable: ${proxyUrl}`);
+    throw new Error(`Remote GemBridge Proxy is unreachable: ${proxyUrl}`);
   }
 
   const cliPath = path.join(__dirname, 'cli.js');
+  const repoRoot = path.resolve(__dirname, '../../..');
   const port = parsed.port || '3006';
   const args = [cliPath, '--host', parsed.hostname, '--port', port];
   if (authToken) {
@@ -48,18 +51,29 @@ async function ensureProxyRunning(): Promise<void> {
 
   console.error(`[gemini-web-mcp] Starting local proxy at ${proxyUrl}...`);
   const child = spawn(process.execPath, args, {
+    cwd: repoRoot,
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
   });
   child.unref();
 
-  const deadline = Date.now() + 6000;
+  const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 250));
     if (await isProxyHealthy()) return;
   }
-  throw new Error(`Timed out waiting for Gemini MCP Proxy to start at ${proxyUrl}`);
+  throw new Error(`Timed out waiting for GemBridge Proxy to start at ${proxyUrl}`);
+}
+
+async function ensureProxyRunning(): Promise<void> {
+  if (await isProxyHealthy()) return;
+  if (!startingProxyPromise) {
+    startingProxyPromise = startProxyAndWait().finally(() => {
+      startingProxyPromise = null;
+    });
+  }
+  return startingProxyPromise;
 }
 
 async function callProxy<T>(
@@ -74,7 +88,16 @@ async function callProxy<T>(
     signal: AbortSignal.timeout(options?.timeoutMs ?? 200000),
   });
   const text = await res.text();
-  const parsed = text ? JSON.parse(text) : {};
+  let parsed: unknown = {};
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error(
+        `Unexpected non-JSON response from ${proxyUrl}${endpoint} (HTTP ${res.status}): ${text.slice(0, 160)}`,
+      );
+    }
+  }
   if (!res.ok) {
     const errMsg =
       parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'

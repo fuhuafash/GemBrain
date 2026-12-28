@@ -95,3 +95,63 @@ export function onSettingsChanged(cb: (settings: ExtensionSettings) => void): ()
   chrome.storage.onChanged.addListener(listener);
   return () => chrome.storage.onChanged.removeListener(listener);
 }
+
+function parseRgbLuminance(color: string): number | null {
+  const match = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(color);
+  if (!match) return null;
+  const alpha = match[4] !== undefined ? Number(match[4]) : 1;
+  if (alpha < 0.1) return null;
+  const r = Number(match[1]);
+  const g = Number(match[2]);
+  const b = Number(match[3]);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function detectPageDarkTheme(): boolean {
+  const body = document.body;
+  const docEl = document.documentElement;
+  if (body?.classList.contains('dark-theme') || docEl?.classList.contains('dark-theme')) {
+    return true;
+  }
+  if (body?.classList.contains('light-theme') || docEl?.classList.contains('light-theme')) {
+    return false;
+  }
+
+  for (const el of [body, docEl]) {
+    if (!el) continue;
+    const lum = parseRgbLuminance(window.getComputedStyle(el).backgroundColor);
+    if (lum !== null) return lum < 140;
+  }
+
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
+export function syncHostTheme(host: HTMLElement): () => void {
+  const apply = () => {
+    host.dataset.theme = detectPageDarkTheme() ? 'dark' : 'light';
+  };
+  apply();
+
+  const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+  const onMedia = () => apply();
+  media?.addEventListener?.('change', onMedia);
+
+  const observer = new MutationObserver(apply);
+  if (document.documentElement) {
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme'],
+    });
+  }
+  if (document.body) {
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme'],
+    });
+  }
+
+  return () => {
+    media?.removeEventListener?.('change', onMedia);
+    observer.disconnect();
+  };
+}

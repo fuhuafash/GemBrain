@@ -28,8 +28,10 @@ const INPUT_SELECTORS = [
 
 const SEND_BUTTON_SELECTORS = [
   'button.send-button',
+  'button[data-test-id="send-button"]',
   'button[aria-label*="Send" i]',
   'button[aria-label*="发送"]',
+  'button[aria-label*="提交"]',
   'div[class*="send-button"] button',
 ];
 
@@ -106,10 +108,12 @@ function nodeToMarkdown(node: Node): string {
     return '';
   }
 
-  // Skip injected Gemini MCP UI cards and hidden elements.
+  // Skip injected GemBridge UI cards, thinking blocks, and non-content elements.
   if (
     node.hasAttribute('data-gemini-mcp-card') ||
     node.id === 'gemini-mcp-root' ||
+    node.tagName === 'MODEL-THOUGHTS' ||
+    node.getAttribute('data-test-id') === 'thoughts-content' ||
     node.tagName === 'BUTTON' ||
     node.tagName === 'STYLE' ||
     node.tagName === 'SCRIPT' ||
@@ -192,6 +196,32 @@ function nodeToMarkdown(node: Node): string {
     return tag === 'p' ? `\n\n${inner.trim()}\n\n` : inner;
   }
 
+  if (tag === 'table') {
+    const rows = Array.from(node.querySelectorAll('tr')).filter(
+      (tr): tr is HTMLTableRowElement => tr instanceof HTMLTableRowElement,
+    );
+    if (rows.length === 0) return '';
+    const matrix = rows.map((tr) =>
+      Array.from(tr.querySelectorAll('th, td')).map((cell) =>
+        childrenToMarkdown(cell as HTMLElement)
+          .replace(/\s+/g, ' ')
+          .replace(/\|/g, '\\|')
+          .trim(),
+      ),
+    );
+    const colCount = Math.max(...matrix.map((r) => r.length), 0);
+    if (colCount === 0) return '';
+    const padRow = (r: string[]) => {
+      const copy = r.slice();
+      while (copy.length < colCount) copy.push('');
+      return `| ${copy.join(' | ')} |`;
+    };
+    const header = padRow(matrix[0]);
+    const separator = `| ${Array(colCount).fill('---').join(' | ')} |`;
+    const body = matrix.slice(1).map(padRow);
+    return `\n\n${[header, separator, ...body].join('\n')}\n\n`;
+  }
+
   if (tag === 'hr') return '\n\n---\n\n';
 
   return childrenToMarkdown(node);
@@ -240,7 +270,18 @@ export class GeminiWebAdapter implements SiteAdapter {
     }
 
     input.classList.remove('ql-blank');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    try {
+      input.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: text,
+        }),
+      );
+    } catch {
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     input.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   }
@@ -257,7 +298,21 @@ export class GeminiWebAdapter implements SiteAdapter {
         return true;
       }
     }
-    return false;
+
+    // Fallback: dispatch Enter on the active editor when the send button selector changes.
+    const input = this.getInputElement();
+    if (!input) return false;
+    input.focus();
+    const enterEvent = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(enterEvent);
+    return true;
   }
 
   isStreaming(): boolean {
@@ -308,10 +363,12 @@ export class GeminiWebAdapter implements SiteAdapter {
   }
 
   extractResponseMarkdown(responseEl: HTMLElement): string {
-    const root =
-      responseEl.querySelector<HTMLElement>('.markdown') ||
-      responseEl.querySelector<HTMLElement>('message-content') ||
-      responseEl;
+    const contentMarkdown = responseEl.querySelector<HTMLElement>('message-content .markdown');
+    const contentRoot = responseEl.querySelector<HTMLElement>('message-content');
+    const nonThoughtMarkdown = Array.from(responseEl.querySelectorAll<HTMLElement>('.markdown')).find(
+      (el) => !el.closest('model-thoughts'),
+    );
+    const root = contentMarkdown || contentRoot || nonThoughtMarkdown || responseEl;
 
     const md = childrenToMarkdown(root)
       .replace(/[ \t]+\n/g, '\n')
@@ -323,6 +380,10 @@ export class GeminiWebAdapter implements SiteAdapter {
   }
 
   async startNewChat(): Promise<boolean> {
+    if (this.getResponses().length === 0 && this.getDraftText().length === 0 && this.getInputElement()) {
+      return true;
+    }
+
     let clicked = false;
     for (const sel of NEW_CHAT_SELECTORS) {
       const el = document.querySelector(sel);

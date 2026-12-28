@@ -107,7 +107,16 @@ function installPlugin(targetDir, mode, port) {
   if (mode === 'stdio') {
     console.log('[setup] Tip: stdio mode auto-starts the local proxy when Antigravity calls Gemini Web.');
   }
-  console.log('[setup] You can toggle this plugin on/off anytime inside Antigravity plugin settings.');
+  console.log('');
+  console.log('[完成] 已成功安装反重力原生插件 gemini-web-advisor！');
+  console.log('插件包含：gemini-web MCP 桥接 + 外置大脑路由规则 + 结构化提问技能。');
+  console.log('以后可在反重力设置中一键开启 / 关闭该插件。');
+  console.log('');
+  console.log('下一步：');
+  console.log('  1. 重启反重力（或刷新 MCP / Plugins 列表）');
+  console.log(`  2. 在 Chrome 打开 chrome://extensions/ 并加载解压扩展：${path.join(repoRoot, 'packages', 'extension', 'dist')}`);
+  console.log('  3. 打开 https://gemini.google.com 并保持登录标签页开启');
+  console.log('');
 }
 
 function uninstallPlugin(targetDir) {

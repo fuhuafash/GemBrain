@@ -404,3 +404,62 @@ test('setup-antigravity.mjs --legacy-mcp safely merges and backs up target mcp_c
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('BridgeManager aborts stale poll waiters and keeps busy tabs alive', async () => {
+  const bridge = new BridgeManager();
+
+  // Aborted waiter should immediately resolve null and NOT swallow the next job.
+  const ac = new AbortController();
+  const staleWaiter = bridge.waitForNextJob(
+    { tabId: 'tab_stale', url: 'https://gemini.google.com/app', title: 'Old', streaming: false, hasDraft: false },
+    10000,
+    ac.signal,
+  );
+  ac.abort();
+  assert.equal(await staleWaiter, null);
+
+  // Duplicate waiter for same tab replaces the earlier one cleanly.
+  const firstWaiter = bridge.waitForNextJob(
+    { tabId: 'tab_live', url: 'https://gemini.google.com/app', title: 'Live', streaming: false, hasDraft: false },
+    10000,
+  );
+  const secondWaiter = bridge.waitForNextJob(
+    { tabId: 'tab_live', url: 'https://gemini.google.com/app', title: 'Live', streaming: false, hasDraft: false },
+    10000,
+  );
+  assert.equal(await firstWaiter, null);
+
+  const askPromise = bridge.enqueueAsk({ prompt: 'Keep alive test', timeoutMs: 10000 });
+  const job = await secondWaiter;
+  assert.ok(job);
+  assert.equal(job.prompt, 'Keep alive test');
+
+  // Even after reporting progress, tab remains connected while busy.
+  assert.equal(bridge.reportProgress(job.id, 'Gemini 生成中…'), true);
+  assert.equal(bridge.getStatus().connected, true);
+  assert.equal(bridge.getStatus().busy, true);
+
+  assert.equal(bridge.completeJob(job.id, { ok: true, reply: 'done', durationMs: 50 }), true);
+  const result = await askPromise;
+  assert.equal(result.ok, true);
+  assert.equal(result.reply, 'done');
+  assert.equal(bridge.getStatus().busy, false);
+
+  bridge.close();
+});
+
+test('McpManager cleans up failing/timed-out stdio server without hanging', async () => {
+  const manager = new McpManager({ logger: () => {} });
+  const status = await manager.connectServer('hang', {
+    type: 'stdio',
+    // A node script that never responds to MCP initialize.
+    command: process.execPath,
+    args: ['-e', 'setInterval(() => {}, 10000)'],
+    enabled: true,
+    timeoutMs: 300,
+  });
+
+  assert.equal(status.state, 'error');
+  assert.match(status.error ?? '', /timed out/i);
+  await manager.closeAll();
+});

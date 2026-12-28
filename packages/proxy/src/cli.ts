@@ -84,8 +84,6 @@ async function main(): Promise<void> {
     return manager.loadAndConnect(merged.config);
   };
 
-  const initialStatus = await reload();
-
   const server = createProxyServer(manager, {
     authToken: opts.token,
     reloadFn: reload,
@@ -93,20 +91,30 @@ async function main(): Promise<void> {
     configSourcesFn: () => configSources,
   });
 
+  // Listen BEFORE connecting external MCP servers so /health, /mcp, and /api/bridge/* come up immediately.
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(opts.port, opts.host, () => resolve());
   });
 
-  const connected = initialStatus.servers.filter((s) => s.state === 'connected').length;
   console.log('');
-  console.log(`Gemini MCP Proxy listening on http://${opts.host}:${opts.port}`);
+  console.log(`GemBridge Proxy listening on http://${opts.host}:${opts.port}`);
   console.log(`  MCP Bridge : http://${opts.host}:${opts.port}/mcp`);
   console.log(`  AGY Sync   : ${opts.includeAntigravity ? getAntigravityConfigPath() : 'disabled'}`);
   console.log(`  Auth       : ${opts.token ? 'Bearer token enabled' : 'disabled (local only)'}`);
-  console.log(`  Servers    : ${connected}/${initialStatus.servers.length} connected`);
-  console.log(`  Tools      : ${initialStatus.tools.length} available`);
+  console.log('  Status     : loading external MCP servers in background...');
   console.log('');
+
+  void reload()
+    .then((initialStatus) => {
+      const connected = initialStatus.servers.filter((s) => s.state === 'connected').length;
+      console.log(
+        `[proxy] Ready: ${connected}/${initialStatus.servers.length} servers connected, ${initialStatus.tools.length} tools available`,
+      );
+    })
+    .catch((err) => {
+      console.error(`[proxy] Initial MCP sync error: ${(err as Error).message}`);
+    });
 
   const watchers: fs.FSWatcher[] = [];
   let reloadTimer: NodeJS.Timeout | undefined;
