@@ -1,0 +1,406 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { BridgeManager, McpManager, createProxyServer, loadMergedConfig } from '../dist/index.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const mockStdioPath = path.join(__dirname, 'mock-stdio-server.mjs');
+const setupScriptPath = path.resolve(__dirname, '../scripts/setup-antigravity.mjs');
+
+function createMockHttpMcpServer() {
+  const mcpServer = new Server(
+    { name: 'mock-http', version: '1.0.0' },
+    { capabilities: { tools: {} } },
+  );
+
+  mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [
+      {
+        name: 'greet',
+        description: 'Greet someone over Streamable HTTP',
+        inputSchema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+        },
+      },
+    ],
+  }));
+
+  mcpServer.setRequestHandler(CallToolRequestSchema, async (req) => {
+    if (req.params.name === 'greet') {
+      const name = String((req.params.arguments ?? {}).name ?? 'world');
+      return { content: [{ type: 'text', text: `hello:${name}` }] };
+    }
+    return { isError: true, content: [{ type: 'text', text: 'Unknown tool' }] };
+  });
+
+  return mcpServer;
+}
+
+async function startMockStreamableHttpServer() {
+  const httpServer = http.createServer(async (req, res) => {
+    if (req.url === '/mcp') {
+      if (req.method !== 'POST') {
+        res.writeHead(405);
+        res.end();
+        return;
+      }
+      const mcpServer = createMockHttpMcpServer();
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+      });
+      res.on('close', () => {
+        void transport.close();
+        void mcpServer.close();
+      });
+      try {
+        await mcpServer.connect(transport);
+        await transport.handleRequest(req, res);
+      } catch (err) {
+        if (!res.headersSent) {
+          res.writeHead(500);
+          res.end(String(err));
+        }
+      }
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const addr = httpServer.address();
+  const url = `http://127.0.0.1:${addr.port}/mcp`;
+
+  return {
+    url,
+    close: async () => {
+      await new Promise((resolve) => httpServer.close(resolve));
+    },
+  };
+}
+
+test('McpProxy aggregates stdio and streamable-http servers, enforces auth, and reloads', async () => {
+  const remote = await startMockStreamableHttpServer();
+  const manager = new McpManager({ logger: () => {} });
+  const bridge = new BridgeManager();
+  let reloadCount = 0;
+
+  const config = {
+    mcpServers: {
+      local: {
+        type: 'stdio',
+        command: process.execPath,
+        args: [mockStdioPath],
+        enabled: true,
+        timeoutMs: 15000,
+      },
+      remote: {
+        type: 'streamable-http',
+        url: remote.url,
+        enabled: true,
+        timeoutMs: 15000,
+      },
+      disabledOne: {
+        type: 'stdio',
+        command: process.execPath,
+        args: [mockStdioPath],
+        enabled: false,
+      },
+    },
+  };
+
+  const proxyServer = createProxyServer(manager, {
+    authToken: 'secret-token',
+    bridge,
+    reloadFn: async () => {
+      reloadCount += 1;
+      return manager.loadAndConnect(config);
+    },
+  });
+
+  await manager.loadAndConnect(config);
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const addr = proxyServer.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const healthRes = await fetch(`${baseUrl}/health`);
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.authRequired, true);
+    assert.equal(health.connectedServers, 2);
+    assert.equal(health.totalServers, 3);
+    assert.equal(health.toolCount, 3);
+    assert.equal(health.bridgeConnected, false);
+
+    const unauthRes = await fetch(`${baseUrl}/api/status`);
+    assert.equal(unauthRes.status, 401);
+
+    const headers = {
+      Authorization: 'Bearer secret-token',
+      'Content-Type': 'application/json',
+    };
+
+    const statusRes = await fetch(`${baseUrl}/api/status`, { headers });
+    assert.equal(statusRes.status, 200);
+    const status = await statusRes.json();
+    assert.equal(status.tools.length, 3);
+    assert.ok(status.tools.some((t) => t.id === 'local__echo'));
+    assert.ok(status.tools.some((t) => t.id === 'local__add'));
+    assert.ok(status.tools.some((t) => t.id === 'remote__greet'));
+
+    const echoRes = await fetch(`${baseUrl}/api/tools/call`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ callId: 'c1', tool: 'local__echo', arguments: { text: 'ping' } }),
+    });
+    assert.equal(echoRes.status, 200);
+    const echoData = await echoRes.json();
+    assert.equal(echoData.ok, true);
+    assert.equal(echoData.content, 'stdio:ping');
+
+    const greetRes = await fetch(`${baseUrl}/api/tools/call`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ callId: 'c2', tool: 'remote__greet', arguments: { name: 'Gemini' } }),
+    });
+    assert.equal(greetRes.status, 200);
+    const greetData = await greetRes.json();
+    assert.equal(greetData.ok, true);
+    assert.equal(greetData.content, 'hello:Gemini');
+
+    const missingRes = await fetch(`${baseUrl}/api/tools/call`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ callId: 'c3', tool: 'local__missing', arguments: {} }),
+    });
+    assert.equal(missingRes.status, 200);
+    const missingData = await missingRes.json();
+    assert.equal(missingData.ok, false);
+    assert.match(missingData.error, /not found/i);
+
+    const reloadRes = await fetch(`${baseUrl}/api/reload`, {
+      method: 'POST',
+      headers,
+    });
+    assert.equal(reloadRes.status, 200);
+    const reloadData = await reloadRes.json();
+    assert.equal(reloadData.ok, true);
+    assert.equal(reloadCount, 1);
+    assert.equal(reloadData.status.tools.length, 3);
+  } finally {
+    bridge.close();
+    await new Promise((resolve) => {
+      proxyServer.close(resolve);
+      proxyServer.closeAllConnections?.();
+    });
+    await manager.closeAll();
+    await remote.close();
+  }
+});
+
+test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll bridge', async () => {
+  const manager = new McpManager({ logger: () => {} });
+  const bridge = new BridgeManager();
+  const proxyServer = createProxyServer(manager, { bridge });
+
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const addr = proxyServer.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const agyClient = new Client({ name: 'test-antigravity', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
+
+  // Simulated Gemini Web content script long-poll worker.
+  const pollPromise = (async () => {
+    const res = await fetch(`${baseUrl}/api/bridge/poll`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tabId: 'tab_test',
+        url: 'https://gemini.google.com/app',
+        title: 'Gemini',
+        streaming: false,
+        hasDraft: false,
+        timeoutMs: 8000,
+      }),
+    });
+    const { job } = await res.json();
+    assert.ok(job, 'Expected simulated extension to receive a queued job');
+    assert.equal(job.type, 'ask');
+    assert.equal(job.prompt, 'Review this design');
+
+    await fetch(`${baseUrl}/api/bridge/jobs/${job.id}/progress`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phase: 'Gemini 生成中…' }),
+    });
+
+    await fetch(`${baseUrl}/api/bridge/jobs/${job.id}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ok: true,
+        reply: '## Looks great\n\nAll clean.',
+        durationMs: 420,
+      }),
+    });
+  })();
+
+  try {
+    // Wait briefly so the poll registers tab_test as connected.
+    await new Promise((r) => setTimeout(r, 80));
+
+    await agyClient.connect(transport);
+    const listed = await agyClient.listTools();
+    assert.ok(listed.tools.some((t) => t.name === 'gemini_web_status'));
+    assert.ok(listed.tools.some((t) => t.name === 'gemini_web_ask'));
+    assert.ok(listed.tools.some((t) => t.name === 'gemini_web_new_chat'));
+
+    const statusCall = await agyClient.callTool({ name: 'gemini_web_status', arguments: {} });
+    const parsedStatus = JSON.parse(statusCall.content[0].text);
+    assert.equal(parsedStatus.connected, true);
+    assert.equal(parsedStatus.activeTabs, 1);
+
+    const askCall = await agyClient.callTool({
+      name: 'gemini_web_ask',
+      arguments: { prompt: 'Review this design', timeoutSec: 15 },
+    });
+    assert.equal(askCall.isError, undefined);
+    assert.match(askCall.content[0].text, /Looks great/);
+
+    await pollPromise;
+  } finally {
+    await agyClient.close().catch(() => {});
+    bridge.close();
+    await new Promise((resolve) => {
+      proxyServer.close(resolve);
+      proxyServer.closeAllConnections?.();
+    });
+    await manager.closeAll();
+  }
+});
+
+test('loadMergedConfig syncs Antigravity config, supports serverUrl, and filters self-entries', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-mcp-cfg-'));
+  const agPath = path.join(tmpDir, 'mcp_config.json');
+  const localPath = path.join(tmpDir, 'config.json');
+
+  try {
+    fs.writeFileSync(
+      agPath,
+      JSON.stringify({
+        mcpServers: {
+          'gemini-web': { command: 'node', args: ['packages/proxy/dist/mcp-stdio.js'] },
+          'self-by-arg': { command: 'node', args: ['C:\\path\\to\\gemini-mcp\\packages\\proxy\\dist\\mcp-stdio.js'] },
+          'self-by-url': { serverUrl: 'http://127.0.0.1:3006/mcp' },
+          'external-http': { serverUrl: 'https://example.com/mcp' },
+        },
+      }),
+    );
+
+    fs.writeFileSync(
+      localPath,
+      JSON.stringify({
+        mcpServers: {
+          'local-fs': { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'] },
+        },
+      }),
+    );
+
+    const merged = loadMergedConfig({
+      configPath: localPath,
+      antigravityConfigPath: agPath,
+      includeAntigravity: true,
+      port: 3006,
+    });
+
+    assert.deepEqual(Object.keys(merged.config.mcpServers).sort(), ['external-http', 'local-fs']);
+    assert.equal(merged.config.mcpServers['external-http'].url, 'https://example.com/mcp');
+    assert.equal(merged.sources.length, 2);
+
+    // Zero-config fallback when files do not exist.
+    const empty = loadMergedConfig({
+      configPath: path.join(tmpDir, 'missing.json'),
+      antigravityConfigPath: path.join(tmpDir, 'missing-ag.json'),
+      includeAntigravity: true,
+    });
+    assert.deepEqual(empty.config.mcpServers, {});
+    assert.deepEqual(empty.sources, []);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cleanly', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-mcp-plugin-'));
+  const targetDir = path.join(tmpDir, 'plugins', 'gemini-web-advisor');
+
+  try {
+    execFileSync(process.execPath, [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3098']);
+
+    assert.ok(fs.existsSync(path.join(targetDir, 'plugin.json')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'mcp_config.json')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'rules', 'AGENTS.md')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'skills', 'gemini-advisor', 'SKILL.md')));
+
+    const mcpConfig = JSON.parse(fs.readFileSync(path.join(targetDir, 'mcp_config.json'), 'utf-8'));
+    assert.ok(mcpConfig.mcpServers['gemini-web']);
+    assert.equal(mcpConfig.mcpServers['gemini-web'].env.GEMINI_MCP_PROXY_URL, 'http://127.0.0.1:3098');
+    assert.match(mcpConfig.mcpServers['gemini-web'].args[0], /mcp-stdio\.js$/);
+
+    const rulesBytes = fs.statSync(path.join(targetDir, 'rules', 'AGENTS.md')).size;
+    assert.ok(rulesBytes > 200 && rulesBytes < 24000);
+
+    execFileSync(process.execPath, [setupScriptPath, '--uninstall', '--target', targetDir]);
+    assert.equal(fs.existsSync(targetDir), false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('setup-antigravity.mjs --legacy-mcp safely merges and backs up target mcp_config.json', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gemini-mcp-setup-'));
+  const targetPath = path.join(tmpDir, 'nested', 'mcp_config.json');
+
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(
+      targetPath,
+      JSON.stringify({ mcpServers: { existing: { url: 'https://example.com/mcp' } } }),
+    );
+
+    execFileSync(process.execPath, [
+      setupScriptPath,
+      '--legacy-mcp',
+      '--target',
+      targetPath,
+      '--mode',
+      'stdio',
+      '--port',
+      '3099',
+    ]);
+
+    assert.ok(fs.existsSync(`${targetPath}.bak`));
+    const updated = JSON.parse(fs.readFileSync(targetPath, 'utf-8'));
+    assert.ok(updated.mcpServers.existing);
+    assert.ok(updated.mcpServers['gemini-web']);
+    assert.equal(updated.mcpServers['gemini-web'].env.GEMINI_MCP_PROXY_URL, 'http://127.0.0.1:3099');
+    assert.match(updated.mcpServers['gemini-web'].args[0], /mcp-stdio\.js$/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

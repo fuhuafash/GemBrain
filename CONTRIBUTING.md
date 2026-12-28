@@ -1,0 +1,32 @@
+# Contributing to GemBridge
+
+Thanks for your interest in contributing! This project stays intentionally lean and dependency-light:
+
+- `packages/shared`: Zero runtime dependencies (types, API contracts, `mcp-call` / `mcp-result` protocol).
+- `packages/proxy`: Only `@modelcontextprotocol/sdk` (local HTTP proxy, `BridgeManager`, `/mcp` Streamable HTTP endpoint, auto-launching `mcp-stdio.js`).
+- `packages/extension`: Zero frontend frameworks (vanilla TypeScript, Shadow DOM, esbuild).
+- `plugin/gemini-web-advisor`: Native Antigravity plugin (manifest, advisor routing rules, prompt templates skill).
+
+## Local Development
+
+```bash
+npm install
+npm run build
+npm run typecheck
+npm test
+```
+
+## Updating Gemini Web DOM Selectors
+
+Gemini Web updates its DOM periodically. All selectors and page interaction helpers live in:
+
+- `packages/extension/src/gemini-adapter.ts`
+
+If you add support for another web AI UI (e.g., Google AI Studio), implement the `SiteAdapter` interface in a new file under `packages/extension/src/` and register it in `content.ts`.
+
+## Pull Request Checklist
+
+- Run `npm run build`, `npm run typecheck`, and `npm test` locally.
+- Do not commit local `config.json`, `.bak` files, or machine-specific paths.
+- Keep `plugin/gemini-web-advisor/rules/AGENTS.md` concise (well under Antigravity's 24 KB per-file rule cap).
+- Add or update unit/integration tests when changing protocol parsing, proxy routing, or config sync logic.

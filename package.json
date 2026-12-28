@@ -1,0 +1,40 @@
+{
+  "name": "gembridge",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "homepage": "https://github.com/fuhuafash/GemBridge",
+  "repository": "https://github.com/fuhuafash/GemBridge.git",
+  "description": "Use Gemini Web as an automatic senior advisor & MCP tool bridge for Antigravity, with an Apple HIG Chrome MV3 extension and zero-dependency local proxy.",
+  "keywords": [
+    "gemini",
+    "mcp",
+    "antigravity",
+    "chrome-extension",
+    "model-context-protocol",
+    "ai-agent"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=@gemini-mcp/shared run build",
+    "build:proxy": "npm --workspace=@gemini-mcp/proxy run build",
+    "build:extension": "npm --workspace=@gemini-mcp/extension run build",
+    "build": "npm run build:shared && npm run build:proxy && npm run build:extension",
+    "typecheck": "npm --workspace=@gemini-mcp/shared run typecheck && npm --workspace=@gemini-mcp/proxy run typecheck && npm --workspace=@gemini-mcp/extension run typecheck",
+    "test": "npm run build:shared && npm run build:proxy && npm --workspace=@gemini-mcp/shared test && npm --workspace=@gemini-mcp/proxy test",
+    "start:proxy": "node packages/proxy/dist/cli.js",
+    "setup:antigravity": "node packages/proxy/scripts/setup-antigravity.mjs",
+    "uninstall:antigravity": "node packages/proxy/scripts/setup-antigravity.mjs --uninstall"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.312",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

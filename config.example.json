@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "."
+      ],
+      "enabled": true,
+      "timeoutMs": 60000
+    },
+    "remote-streamable": {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_TOKEN"
+      },
+      "enabled": false,
+      "timeoutMs": 60000
+    },
+    "remote-sse": {
+      "type": "sse",
+      "url": "http://127.0.0.1:8001/sse",
+      "headers": {},
+      "enabled": false,
+      "timeoutMs": 60000
+    }
+  }
+}

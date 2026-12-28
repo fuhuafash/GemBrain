@@ -1,0 +1,127 @@
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import type { BridgeJobResult, BridgeStatus } from '@gemini-mcp/shared';
+import type { BridgeManager } from './bridge-manager.js';
+
+export interface BridgeToolBackend {
+  getStatus(): Promise<BridgeStatus>;
+  ask(options: { prompt: string; newChat?: boolean; timeoutMs?: number }): Promise<BridgeJobResult>;
+  newChat(timeoutMs?: number): Promise<BridgeJobResult>;
+}
+
+export const BRIDGE_TOOLS = [
+  {
+    name: 'gemini_web_status',
+    description:
+      'Check whether a Gemini Web browser tab (gemini.google.com) is currently connected and ready to receive prompts.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'gemini_web_ask',
+    description:
+      'Send a prompt to the connected Gemini Web browser tab (using your existing web subscription/quota) and return its complete Markdown response.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        prompt: {
+          type: 'string',
+          description: 'The prompt to send to Gemini Web.',
+        },
+        newChat: {
+          type: 'boolean',
+          description: 'If true, start a new Gemini Web conversation before sending the prompt.',
+          default: false,
+        },
+        timeoutSec: {
+          type: 'number',
+          description: 'Maximum seconds to wait for Gemini Web to finish responding (default: 180).',
+          default: 180,
+        },
+      },
+      required: ['prompt'],
+    },
+  },
+  {
+    name: 'gemini_web_new_chat',
+    description: 'Open a fresh conversation in the connected Gemini Web browser tab.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+];
+
+export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
+  const server = new Server(
+    { name: 'gemini-web', version: '0.1.0' },
+    { capabilities: { tools: {} } },
+  );
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: BRIDGE_TOOLS,
+  }));
+
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    const args = (req.params.arguments ?? {}) as Record<string, unknown>;
+
+    if (req.params.name === 'gemini_web_status') {
+      const status = await backend.getStatus();
+      return {
+        content: [{ type: 'text', text: JSON.stringify(status, null, 2) }],
+      };
+    }
+
+    if (req.params.name === 'gemini_web_ask') {
+      const prompt = typeof args.prompt === 'string' ? args.prompt : '';
+      const newChat = Boolean(args.newChat);
+      const timeoutSec =
+        typeof args.timeoutSec === 'number' && args.timeoutSec > 0 ? args.timeoutSec : 180;
+      const result = await backend.ask({
+        prompt,
+        newChat,
+        timeoutMs: Math.min(timeoutSec, 600) * 1000,
+      });
+
+      if (!result.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: result.error || 'Gemini Web request failed.' }],
+        };
+      }
+      return {
+        content: [{ type: 'text', text: result.reply ?? '' }],
+      };
+    }
+
+    if (req.params.name === 'gemini_web_new_chat') {
+      const result = await backend.newChat();
+      if (!result.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: result.error || 'Failed to open a new Gemini Web chat.' }],
+        };
+      }
+      return {
+        content: [{ type: 'text', text: 'Opened a new conversation in Gemini Web.' }],
+      };
+    }
+
+    return {
+      isError: true,
+      content: [{ type: 'text', text: `Unknown tool: ${req.params.name}` }],
+    };
+  });
+
+  return server;
+}
+
+export function createBridgeMcpServer(bridge: BridgeManager): Server {
+  return createMcpServerFromBackend({
+    getStatus: async () => bridge.getStatus(),
+    ask: (opts) => bridge.enqueueAsk(opts),
+    newChat: (timeoutMs) => bridge.enqueueNewChat(timeoutMs),
+  });
+}

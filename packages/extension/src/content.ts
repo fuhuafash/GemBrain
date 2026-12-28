@@ -1,0 +1,576 @@
+import {
+  buildSystemPrompt,
+  formatBatchToolResults,
+  parseToolCallBlock,
+  type AggregatedTool,
+  type BridgeJob,
+  type BridgeJobResult,
+  type ExtensionRequest,
+  type ExtensionResponse,
+  type ParsedToolCall,
+  type ReconnectResponse,
+  type ReloadResponse,
+  type StatusResponse,
+  type ToolCallResult,
+} from '@gemini-mcp/shared';
+import { GeminiWebAdapter } from './gemini-adapter.js';
+import { Sidebar } from './sidebar.js';
+import { getSettings, onSettingsChanged, saveSettings, type ExtensionSettings } from './storage.js';
+import { ToolCard } from './tool-card.js';
+
+const POLL_INTERVAL_MS = 12000;
+const SCAN_DEBOUNCE_MS = 350;
+const STABILITY_MS = 600;
+const BRIDGE_STABILITY_MS = 1200;
+
+async function sendProxyRequest<T>(req: ExtensionRequest): Promise<ExtensionResponse<T>> {
+  try {
+    return (await chrome.runtime.sendMessage(req)) as ExtensionResponse<T>;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function getOrCreateTabId(): string {
+  const key = '__gemini_mcp_tab_id__';
+  try {
+    const existing = window.sessionStorage.getItem(key);
+    if (existing) return existing;
+    const generated = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    window.sessionStorage.setItem(key, generated);
+    return generated;
+  } catch {
+    return `tab_${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+async function init(): Promise<void> {
+  if (document.getElementById('gemini-mcp-root')) return;
+
+  const adapter = new GeminiWebAdapter();
+  const tabId = getOrCreateTabId();
+  let settings: ExtensionSettings = await getSettings();
+  let latestStatus: StatusResponse | null = null;
+
+  const historicalResponses = new WeakSet<HTMLElement>();
+  const autoExecutedResponses = new WeakSet<HTMLElement>();
+  const mountedCards = new WeakMap<HTMLElement, Map<string, ToolCard>>();
+  const responseCards = new WeakMap<HTMLElement, ToolCard[]>();
+  const allCards = new Set<ToolCard>();
+  const collapsedBlocks = new Map<HTMLElement, { hidden: boolean; prevDisplay: string }>();
+  const responseTextTracker = new WeakMap<HTMLElement, { text: string; stableSince: number }>();
+
+  const setBlockHidden = (el: HTMLElement, hide: boolean): void => {
+    const existing = collapsedBlocks.get(el);
+    if (hide) {
+      if (!existing) {
+        collapsedBlocks.set(el, { hidden: true, prevDisplay: el.style.display });
+      } else {
+        existing.hidden = true;
+      }
+      el.style.display = 'none';
+    } else if (existing) {
+      el.style.display = existing.prevDisplay;
+      existing.hidden = false;
+    }
+  };
+
+  const applyCollapsePreference = (): void => {
+    for (const [el] of collapsedBlocks.entries()) {
+      setBlockHidden(el, settings.collapseCodeBlocks);
+    }
+  };
+
+  const getEnabledTools = (): AggregatedTool[] => {
+    if (!latestStatus) return [];
+    const disabled = new Set(settings.disabledTools);
+    return latestStatus.tools.filter((t) => !disabled.has(t.id));
+  };
+
+  const insertResultText = (text: string, submitAfter: boolean): boolean => {
+    const inserted = adapter.insertText(text, 'append');
+    if (!inserted) {
+      sidebar.showToast('未找到 Gemini 输入框，请手动复制。', 4000);
+      return false;
+    }
+    if (submitAfter) {
+      window.setTimeout(() => {
+        const sent = adapter.submit();
+        if (!sent) {
+          sidebar.showToast('结果已填入，请手动点击发送。', 4000);
+        }
+      }, 160);
+    } else {
+      sidebar.showToast('结果已填入输入框。');
+    }
+    return true;
+  };
+
+  const executeToolCall = async (call: ParsedToolCall): Promise<ToolCallResult> => {
+    const res = await sendProxyRequest<ToolCallResult>({
+      type: 'PROXY_CALL_TOOL',
+      payload: {
+        callId: call.id,
+        server: call.serverName,
+        tool: call.toolName,
+        arguments: call.arguments,
+      },
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        callId: call.id,
+        server: call.serverName ?? '',
+        tool: call.toolName,
+        toolId: call.serverName ? `${call.serverName}__${call.toolName}` : call.toolName,
+        isError: true,
+        content: '',
+        durationMs: 0,
+        error: res.error,
+      };
+    }
+    return res.data;
+  };
+
+  const refreshStatus = async (): Promise<void> => {
+    const res = await sendProxyRequest<StatusResponse>({ type: 'PROXY_STATUS' });
+    if (res.ok) {
+      latestStatus = res.data;
+      sidebar.updateStatus(res.data, null);
+    } else {
+      latestStatus = null;
+      sidebar.updateStatus(null, res.error);
+    }
+  };
+
+  const reloadProxy = async (): Promise<void> => {
+    sidebar.showToast('正在重载配置…', 0);
+    const res = await sendProxyRequest<ReloadResponse>({ type: 'PROXY_RELOAD' });
+    if (res.ok) {
+      latestStatus = res.data.status;
+      sidebar.updateStatus(res.data.status, null);
+      sidebar.showToast(`已重载（${res.data.status.tools.length} 个工具）`);
+    } else {
+      sidebar.showToast(`重载失败: ${res.error}`, 4500);
+    }
+  };
+
+  const reconnectServer = async (serverName: string): Promise<void> => {
+    sidebar.showToast(`正在重连 ${serverName}…`, 0);
+    const res = await sendProxyRequest<ReconnectResponse>({
+      type: 'PROXY_RECONNECT',
+      server: serverName,
+    });
+    if (res.ok) {
+      latestStatus = res.data.status;
+      sidebar.updateStatus(res.data.status, null);
+      sidebar.showToast(`${serverName}: ${res.data.server?.state ?? 'done'}`);
+    } else {
+      sidebar.showToast(`重连失败: ${res.error}`, 4500);
+    }
+  };
+
+  const sidebar = new Sidebar(settings, {
+    onRefresh: refreshStatus,
+    onReloadProxy: reloadProxy,
+    onReconnectServer: reconnectServer,
+    onInjectPrompt: () => {
+      const tools = getEnabledTools();
+      if (tools.length === 0) {
+        sidebar.showToast('没有已启用的工具可注入。', 4000);
+        return;
+      }
+      const prompt = buildSystemPrompt(tools);
+      const ok = adapter.insertText(prompt, 'append');
+      sidebar.showToast(ok ? `已注入 ${tools.length} 个工具` : '未找到 Gemini 输入框');
+    },
+    onCopyPrompt: () => {
+      const tools = getEnabledTools();
+      const prompt = buildSystemPrompt(tools);
+      void navigator.clipboard.writeText(prompt).then(() => {
+        sidebar.showToast(`已复制 ${tools.length} 个工具的提示词`);
+      });
+    },
+    onNewChat: async () => {
+      const ok = await adapter.startNewChat();
+      sidebar.showToast(ok ? '已开启新对话' : '未找到新对话按钮');
+    },
+    onUpdateSettings: async (partial) => {
+      const prevCollapse = settings.collapseCodeBlocks;
+      const prevMode = settings.automationMode;
+      settings = await saveSettings(partial);
+      sidebar.updateSettings(settings);
+      if (prevCollapse !== settings.collapseCodeBlocks) {
+        applyCollapsePreference();
+      }
+      if (prevMode !== settings.automationMode) {
+        for (const card of allCards) {
+          card.refreshMode();
+        }
+      }
+    },
+  });
+
+  onSettingsChanged((next) => {
+    const prevCollapse = settings.collapseCodeBlocks;
+    const prevMode = settings.automationMode;
+    settings = next;
+    sidebar.updateSettings(next);
+    if (prevCollapse !== next.collapseCodeBlocks) {
+      applyCollapsePreference();
+    }
+    if (prevMode !== next.automationMode) {
+      for (const card of allCards) {
+        card.refreshMode();
+      }
+    }
+  });
+
+  // Protect pre-existing responses on initial load from auto-execution.
+  for (const el of adapter.getResponses()) {
+    historicalResponses.add(el);
+  }
+
+  let stabilityTimer: number | null = null;
+
+  const scheduleAutoCheck = () => {
+    if (stabilityTimer !== null) return;
+    stabilityTimer = window.setTimeout(() => {
+      stabilityTimer = null;
+      scanResponses();
+    }, STABILITY_MS);
+  };
+
+  const runAutoBatch = async (responseEl: HTMLElement, cards: ToolCard[]): Promise<void> => {
+    const pending = cards.filter((c) => c.getState() === 'ready');
+    if (pending.length === 0) return;
+
+    autoExecutedResponses.add(responseEl);
+    sidebar.showToast(`正在自动执行 ${pending.length} 个工具…`, 0);
+
+    const results = await Promise.all(pending.map((card) => card.execute()));
+    const combined = formatBatchToolResults(results, settings.maxOutputChars);
+
+    if (adapter.getDraftText().length > 0) {
+      sidebar.showToast('检测到输入草稿，已跳过自动回填。', 5500);
+      return;
+    }
+
+    insertResultText(combined, true);
+  };
+
+  const scanResponses = (): void => {
+    const now = Date.now();
+    const streaming = adapter.isStreaming();
+    const responses = adapter.getResponses();
+
+    for (const responseEl of responses) {
+      const blocks = adapter.extractCodeBlocks(responseEl);
+      let cardsInResponse = responseCards.get(responseEl);
+      if (!cardsInResponse) {
+        cardsInResponse = [];
+        responseCards.set(responseEl, cardsInResponse);
+      }
+
+      for (const block of blocks) {
+        const calls = parseToolCallBlock(block.lang, block.code);
+        if (calls.length === 0) continue;
+
+        if (!collapsedBlocks.has(block.element)) {
+          setBlockHidden(block.element, settings.collapseCodeBlocks);
+        }
+
+        let blockMap = mountedCards.get(block.element);
+        if (!blockMap) {
+          blockMap = new Map<string, ToolCard>();
+          mountedCards.set(block.element, blockMap);
+        }
+
+        const anchorParent = block.element.parentElement;
+        if (!anchorParent) continue;
+
+        let insertAfter: Node = block.element;
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i];
+          const dedupeKey = `${i}:${call.id}:${call.rawTool}:${JSON.stringify(call.arguments)}`;
+          const existing = blockMap.get(dedupeKey);
+          if (existing) {
+            insertAfter = existing.host;
+            continue;
+          }
+
+          const card = new ToolCard(call, {
+            onExecute: executeToolCall,
+            onInsertResult: (text, submitAfter) => {
+              insertResultText(text, submitAfter);
+            },
+            getMaxOutputChars: () => settings.maxOutputChars,
+            getAutomationMode: () => settings.automationMode,
+            isSourceVisible: () => !(collapsedBlocks.get(block.element)?.hidden ?? false),
+            onToggleSource: (visible) => setBlockHidden(block.element, !visible),
+          });
+
+          anchorParent.insertBefore(card.host, insertAfter.nextSibling);
+          insertAfter = card.host;
+          blockMap.set(dedupeKey, card);
+          cardsInResponse.push(card);
+          allCards.add(card);
+        }
+      }
+
+      if (
+        settings.automationMode !== 'auto' ||
+        streaming ||
+        historicalResponses.has(responseEl) ||
+        autoExecutedResponses.has(responseEl) ||
+        cardsInResponse.length === 0
+      ) {
+        continue;
+      }
+
+      const textSnapshot = responseEl.textContent ?? '';
+      const tracked = responseTextTracker.get(responseEl);
+      if (!tracked || tracked.text !== textSnapshot) {
+        responseTextTracker.set(responseEl, { text: textSnapshot, stableSince: now });
+        scheduleAutoCheck();
+        continue;
+      }
+
+      if (now - tracked.stableSince < STABILITY_MS) {
+        scheduleAutoCheck();
+        continue;
+      }
+
+      void runAutoBatch(responseEl, cardsInResponse);
+    }
+  };
+
+  let scanTimer: number | null = null;
+  const observer = new MutationObserver(() => {
+    if (scanTimer !== null) return;
+    scanTimer = window.setTimeout(() => {
+      scanTimer = null;
+      scanResponses();
+    }, SCAN_DEBOUNCE_MS);
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+
+  // --- Antigravity -> Gemini Web long-poll bridge ---
+  const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+  const reportProgress = async (jobId: string, phase: string) => {
+    sidebar.setBridgeActivity(phase);
+    await sendProxyRequest({ type: 'BRIDGE_PROGRESS', jobId, phase });
+  };
+
+  const waitForGeminiReply = async (
+    beforeCount: number,
+    beforeLastText: string,
+    timeoutMs: number,
+    jobId: string,
+  ): Promise<string> => {
+    const deadline = Date.now() + timeoutMs;
+    let targetEl: HTMLElement | null = null;
+    let lastText = '';
+    let stableSince = 0;
+    let announcedGenerating = false;
+
+    while (Date.now() < deadline) {
+      await sleep(300);
+      const responses = adapter.getResponses();
+      if (!targetEl) {
+        if (responses.length > beforeCount) {
+          targetEl = responses[responses.length - 1];
+        } else if (responses.length > 0) {
+          const candidate = responses[responses.length - 1];
+          const text = (candidate.textContent ?? '').trim();
+          if (text && text !== beforeLastText) {
+            targetEl = candidate;
+          }
+        }
+        if (targetEl && !announcedGenerating) {
+          announcedGenerating = true;
+          void reportProgress(jobId, 'Gemini 生成中…');
+        }
+        continue;
+      }
+
+      const currentText = adapter.extractResponseMarkdown(targetEl);
+      const streaming = adapter.isStreaming();
+
+      if (!currentText || streaming || currentText !== lastText) {
+        lastText = currentText;
+        stableSince = Date.now();
+        continue;
+      }
+
+      if (Date.now() - stableSince >= BRIDGE_STABILITY_MS) {
+        return currentText;
+      }
+    }
+
+    if (targetEl) {
+      const partial = adapter.extractResponseMarkdown(targetEl);
+      if (partial) return partial;
+    }
+    throw new Error('等待 Gemini 回复超时。');
+  };
+
+  const handleBridgeJob = async (job: BridgeJob): Promise<BridgeJobResult> => {
+    const startedAt = Date.now();
+    try {
+      if (job.type === 'new_chat') {
+        await reportProgress(job.id, '正在开启新对话…');
+        const ok = await adapter.startNewChat();
+        return ok
+          ? { ok: true, reply: 'New chat opened.', durationMs: Date.now() - startedAt }
+          : { ok: false, error: '未找到 Gemini 新对话按钮。', durationMs: Date.now() - startedAt };
+      }
+
+      if (!job.prompt?.trim()) {
+        return { ok: false, error: '收到的 prompt 为空。', durationMs: Date.now() - startedAt };
+      }
+
+      if (job.newChat) {
+        await reportProgress(job.id, '正在开启新对话…');
+        await adapter.startNewChat();
+        await sleep(300);
+      } else if (adapter.getDraftText().length > 0) {
+        return {
+          ok: false,
+          error: 'Gemini 输入框当前有未发送的草稿，已取消自动覆盖。请先清空或发送草稿，或让反重力传 newChat: true。',
+          durationMs: Date.now() - startedAt,
+        };
+      }
+
+      const beforeResponses = adapter.getResponses();
+      const beforeCount = beforeResponses.length;
+      const beforeLastText =
+        beforeCount > 0 ? (beforeResponses[beforeCount - 1].textContent ?? '').trim() : '';
+
+      await reportProgress(job.id, '正在向 Gemini 提问…');
+      const inserted = adapter.insertText(job.prompt, 'replace');
+      if (!inserted) {
+        return {
+          ok: false,
+          error: '未找到 Gemini 输入框。请确认页面已完全加载并登录。',
+          durationMs: Date.now() - startedAt,
+        };
+      }
+
+      await sleep(180);
+      const sent = adapter.submit();
+      if (!sent) {
+        return {
+          ok: false,
+          error: '未能点击 Gemini 发送按钮。',
+          durationMs: Date.now() - startedAt,
+        };
+      }
+
+      const reply = await waitForGeminiReply(
+        beforeCount,
+        beforeLastText,
+        Math.max(10000, job.timeoutMs - 5000),
+        job.id,
+      );
+
+      // Protect bridge-triggered responses from duplicate auto-execution if undesired.
+      const finalResponses = adapter.getResponses();
+      if (finalResponses.length > 0 && settings.automationMode !== 'auto') {
+        historicalResponses.add(finalResponses[finalResponses.length - 1]);
+      }
+
+      return {
+        ok: true,
+        reply,
+        durationMs: Date.now() - startedAt,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        durationMs: Date.now() - startedAt,
+      };
+    }
+  };
+
+  let bridgeLoopRunning = false;
+  const startBridgeLoop = async (): Promise<void> => {
+    if (bridgeLoopRunning) return;
+    bridgeLoopRunning = true;
+    let failCount = 0;
+
+    while (true) {
+      try {
+        const res = await sendProxyRequest<{ job: BridgeJob | null }>({
+          type: 'BRIDGE_POLL',
+          tabId,
+          url: window.location.href,
+          title: document.title,
+          streaming: adapter.isStreaming(),
+          hasDraft: adapter.getDraftText().length > 0,
+          timeoutMs: 20000,
+        });
+
+        if (!res.ok) {
+          failCount = Math.min(failCount + 1, 3);
+          const backoffMs = failCount === 1 ? 2000 : failCount === 2 ? 5000 : 10000;
+          await sleep(backoffMs);
+          continue;
+        }
+
+        failCount = 0;
+        const job = res.data?.job;
+        if (!job) {
+          continue;
+        }
+
+        sidebar.setBridgeActivity(job.type === 'new_chat' ? '反重力请求新对话…' : '反重力请求中…');
+        const result = await handleBridgeJob(job);
+        await sendProxyRequest({
+          type: 'BRIDGE_COMPLETE',
+          jobId: job.id,
+          result,
+        });
+        sidebar.setBridgeActivity(null);
+        sidebar.showToast(
+          result.ok
+            ? `✓ 已回传给反重力（${(result.durationMs / 1000).toFixed(1)}s）`
+            : `反重力任务失败: ${result.error ?? ''}`,
+          4000,
+        );
+        void refreshStatus();
+      } catch {
+        await sleep(3000);
+      }
+    }
+  };
+
+  // Initial pass & periodic status sync.
+  scanResponses();
+  void refreshStatus();
+  void startBridgeLoop();
+
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      void refreshStatus();
+    }
+  }, POLL_INTERVAL_MS);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void refreshStatus();
+    }
+  });
+}
+
+void init();
