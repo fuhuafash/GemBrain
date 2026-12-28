@@ -1,96 +1,99 @@
 ---
 name: gemini-advisor
-description: Structured prompt templates for consulting Gemini Web via gemini_web_ask (architecture planning, root-cause debugging, independent code review, and iterative follow-up).
+description: Prompt templates for consulting Gemini Web via gemini_web_ask.
 ---
 
 # Gemini Web Advisor Templates
 
-Use these concise, high-signal templates when calling `gemini_web_ask` so Gemini Web returns actionable advice without guessing repo details.
+Fill one template below for `gemini_web_ask`. Use only the given excerpts; if something is missing, list it. Do not invent file paths or APIs.
 
-Always run `gemini_web_status` first (and silently fall back if offline). **Never** include secrets (`.env`, API keys, tokens, passwords, private keys, cookies).
-
-## 1. Architecture Plan (`newChat: true`)
+## 1. Architecture
 
 ```markdown
 ## Goal
-<1-2 sentences describing what we are building or changing>
+<what to build or change>
 
-## Current Context
-- Stack / runtime: <languages, frameworks, key dependencies>
-- Relevant files:
-  - `path/to/fileA`: <brief role / excerpt>
-  - `path/to/fileB`: <brief role / excerpt>
+## Relevant Code/Logs
+- Stack: <runtime and key deps>
+- Files: `path`: <role / excerpt>
 
 ## Constraints
-- <backward compatibility, performance, minimal deps, etc.>
+- <limits and do-not-change boundaries>
 
-## Question
-Propose a minimal, concrete implementation plan:
-1. Exact files to add/modify and their responsibilities.
-2. Key data structures or contracts.
-3. Edge cases, failure modes, and risks to watch for.
-4. Verification steps / test cases.
+## Specific Question
+Give a minimal plan: files to change, contracts, edge cases, and tests.
 ```
 
-## 2. Root-Cause Debugging (`newChat: true` or follow-up)
+## 2. Debugging
 
-```markdown
-## Problem
-<What fails and when>
+````markdown
+## Goal
+<what fails and when>
 
-## Exact Error / Output
+## Relevant Code/Logs
 ```text
-<relevant stack trace or test failure — redacted>
+<error — redacted>
 ```
-
-## Relevant Code
 ```<lang>
-<minimal excerpt with context>
+<code excerpt>
 ```
+- Tried: <attempt> -> <result>
 
-## Already Tried
-1. <attempt 1> -> <observed result>
-2. <attempt 2> -> <observed result>
+## Constraints
+- <must keep working>
 
-## Question
-Identify the most likely root cause(s), explain why previous attempts missed it, and suggest the smallest safe fix plus a regression test.
-```
+## Specific Question
+Find the root cause, the smallest safe fix, and a regression test.
+````
 
-## 3. Independent Code Review (`newChat: true`)
+## 3. Review
 
-```markdown
-## Change Summary
+````markdown
+## Goal
 <what changed and why>
 
-## Diff / Key Changes
+## Relevant Code/Logs
 ```diff
-<focused diff excerpt — redacted>
+<diff — redacted>
 ```
+- Tests: <commands and results>
 
-## Risk Focus
-<concurrency / auth / error handling / state transitions / performance>
+## Constraints
+- Focus: <auth / concurrency / state / security>
+- Skip style nits unless they hide a bug.
 
-## Question
-Review critically for:
-1. Concrete bugs or subtle edge cases.
-2. Security or data-integrity risks.
-3. Unnecessary complexity.
-Ignore trivial style nitpicks unless they obscure a bug.
-```
+## Specific Question
+Find bugs, edge cases, and security or data risks.
+````
 
-## 4. Follow-Up Refinement (`newChat: false`)
+## 4. Trade-off
 
 ```markdown
-## Verification Update
-- Implemented: <brief summary>
-- Test / runtime result: <pass/fail + exact discrepancy>
+## Goal
+<decision or requirements to distill>
 
-## Question
-Given this result, what should be adjusted next? Keep the fix minimal.
+## Relevant Code/Logs
+- Now: <current behavior>
+- Options: <A>; <B>
+
+## Constraints
+- <limits>
+
+## Specific Question
+Compare the options and recommend one executable design.
 ```
 
-## Privacy Checklist Before Sending
+## 5. Follow-up
 
-- [ ] No `.env` contents, API keys, Bearer tokens, session cookies, or private keys.
-- [ ] No real customer emails, phone numbers, or production database dumps.
-- [ ] Only the minimal code excerpts needed to answer the question.
+```markdown
+## Goal
+<same task>
+
+## Relevant Code/Logs
+- Original advice: <...>
+- Implemented: <...>
+- Result: <pass/fail + discrepancy>
+
+## Specific Question
+What should change next? Keep the fix minimal.
+```
