@@ -1,3 +1,4 @@
+import { syncOptionSelection } from './model-state.js';
 import type { BridgeModelOption, BridgeThinkingOption } from './types.js';
 
 export type CanonicalThinkingTier = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
@@ -451,42 +452,12 @@ export function syncThinkingOptionSelection(
   options: BridgeThinkingOption[] | undefined,
   currentLevel?: string,
 ): BridgeThinkingOption[] | undefined {
-  if (!options || options.length === 0 || !currentLevel?.trim()) {
-    return options;
-  }
-  const norm = normalizeText(currentLevel);
-  const matchIdx = options.findIndex(
-    (opt) =>
-      normalizeText(opt.name) === norm ||
-      (opt.id !== undefined && normalizeText(opt.id) === norm),
-  );
-  if (matchIdx < 0) {
-    return options;
-  }
-  return options.map((opt, idx) => ({
-    ...opt,
-    selected: idx === matchIdx,
-  }));
+  return syncOptionSelection(options, currentLevel);
 }
 
 export function syncModelOptionSelection(
   options: BridgeModelOption[] | undefined,
   currentModel?: string,
 ): BridgeModelOption[] | undefined {
-  if (!options || options.length === 0 || !currentModel?.trim()) {
-    return options;
-  }
-  const norm = normalizeText(currentModel);
-  const matchIdx = options.findIndex(
-    (opt) =>
-      normalizeText(opt.name) === norm ||
-      (opt.id !== undefined && normalizeText(opt.id) === norm),
-  );
-  if (matchIdx < 0) {
-    return options;
-  }
-  return options.map((opt, idx) => ({
-    ...opt,
-    selected: idx === matchIdx,
-  }));
+  return syncOptionSelection(options, currentModel);
 }

@@ -862,3 +862,111 @@ test('BridgeManager keeps availableModels.selected synced with currentModel', as
   await firstWaiter;
   bridge.close();
 });
+
+test('BridgeManager.completeJob clears stale thinking state when model switches without thinking payload', async () => {
+  const bridge = new BridgeManager();
+  const initialModels = [
+    { id: 'm-helium', name: 'Helium', selected: false, disabled: false },
+    { id: 'm-neon', name: 'Neon', selected: true, disabled: false },
+  ];
+  const initialLevels = [
+    { name: '低', selected: false, disabled: false },
+    { name: '高', selected: true, disabled: false },
+  ];
+
+  const waiter = bridge.waitForNextJob(
+    {
+      tabId: 'tab_switch_complete',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: 'Neon',
+      availableModels: initialModels,
+      currentThinkingLevel: '高',
+      availableThinkingLevels: initialLevels,
+    },
+    10000,
+  );
+
+  const askPromise = bridge.enqueueAsk({ prompt: 'switch via completeJob', timeoutMs: 10000 });
+  const job = await waiter;
+  assert.ok(job);
+
+  // completeJob switches model to Helium without providing thinking fields and with empty availableModels.
+  bridge.completeJob(job.id, {
+    ok: true,
+    reply: 'done',
+    currentModel: 'Helium',
+    availableModels: [],
+    durationMs: 20,
+  });
+  await askPromise;
+
+  const status = bridge.getStatus();
+  assert.equal(status.currentModel, 'Helium');
+  assert.equal(status.currentThinkingLevel, undefined);
+  assert.equal(status.availableThinkingLevels, undefined);
+  assert.deepEqual(
+    status.availableModels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['Helium', true],
+      ['Neon', false],
+    ],
+  );
+
+  bridge.close();
+});
+
+test('BridgeManager.recordTab respects explicit empty thinking clear without clobbering availableModels', async () => {
+  const bridge = new BridgeManager();
+  const initialModels = [
+    { id: 'm-auto', name: '自动', selected: true, disabled: false },
+    { id: 'm-neon', name: 'Neon', selected: false, disabled: false },
+  ];
+
+  const ac = new AbortController();
+  const w1 = bridge.waitForNextJob(
+    {
+      tabId: 'tab_clear_thinking',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: '自动',
+      availableModels: initialModels,
+      currentThinkingLevel: '低',
+      availableThinkingLevels: [{ name: '低', selected: true, disabled: false }],
+    },
+    10000,
+    ac.signal,
+  );
+
+  const w2 = bridge.waitForNextJob(
+    {
+      tabId: 'tab_clear_thinking',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: '自动',
+      availableModels: [],
+      currentThinkingLevel: '',
+      availableThinkingLevels: [],
+    },
+    10000,
+    ac.signal,
+  );
+
+  const status = bridge.getStatus();
+  assert.equal(status.currentModel, '自动');
+  assert.equal(status.availableModels.length, 2);
+  assert.equal(status.availableModels[0].selected, true);
+  assert.equal(status.currentThinkingLevel, undefined);
+  assert.deepEqual(status.availableThinkingLevels, []);
+
+  ac.abort();
+  await w1;
+  await w2;
+  bridge.close();
+});

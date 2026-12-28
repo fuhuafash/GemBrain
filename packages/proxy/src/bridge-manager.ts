@@ -1,8 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import {
-  syncModelOptionSelection,
-  syncThinkingOptionSelection,
+  mergeBridgeModelState,
   type BridgeJob,
   type BridgeJobResult,
   type BridgeLastJobSummary,
@@ -93,55 +92,31 @@ export class BridgeManager extends EventEmitter {
   private recordTab(info: Omit<BridgeTabInfo, 'lastSeenAt'>): void {
     const wasConnected = this.tabs.size > 0;
     const prev = this.tabs.get(info.tabId);
-    const currentModel =
-      info.currentModel !== undefined && info.currentModel.trim()
-        ? info.currentModel.trim()
-        : prev?.currentModel;
-    const modelChanged = Boolean(
-      prev?.currentModel && currentModel && prev.currentModel !== currentModel,
-    );
-    let availableModels =
-      info.availableModels !== undefined ? info.availableModels : prev?.availableModels;
-    if (currentModel && availableModels && availableModels.length > 0) {
-      availableModels = syncModelOptionSelection(availableModels, currentModel);
-    }
-
-    let currentThinkingLevel: string | undefined;
-    if (info.currentThinkingLevel !== undefined) {
-      currentThinkingLevel = info.currentThinkingLevel.trim() || undefined;
-    } else if (!modelChanged) {
-      currentThinkingLevel = prev?.currentThinkingLevel;
-    }
-
-    let availableThinkingLevels: BridgeTabInfo['availableThinkingLevels'];
-    if (info.availableThinkingLevels !== undefined) {
-      availableThinkingLevels = info.availableThinkingLevels;
-    } else if (!modelChanged) {
-      availableThinkingLevels = prev?.availableThinkingLevels;
-    }
-    if (currentThinkingLevel && availableThinkingLevels && availableThinkingLevels.length > 0) {
-      availableThinkingLevels = syncThinkingOptionSelection(
-        availableThinkingLevels,
-        currentThinkingLevel,
-      );
-    }
+    const merged = mergeBridgeModelState(prev, {
+      currentModel: info.currentModel,
+      availableModels: info.availableModels,
+      currentThinkingLevel: info.currentThinkingLevel,
+      availableThinkingLevels: info.availableThinkingLevels,
+    });
 
     this.tabs.set(info.tabId, {
-      ...info,
-      ...(currentModel ? { currentModel } : {}),
-      ...(availableModels !== undefined ? { availableModels } : {}),
-      ...(currentThinkingLevel ? { currentThinkingLevel } : {}),
-      ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
+      tabId: info.tabId,
+      url: info.url,
+      title: info.title,
+      streaming: info.streaming,
+      hasDraft: info.hasDraft,
+      ...merged,
       lastSeenAt: Date.now(),
     });
     const modelsChanged =
-      JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels);
+      JSON.stringify(prev?.availableModels) !== JSON.stringify(merged.availableModels);
     const thinkingLevelsChanged =
-      JSON.stringify(prev?.availableThinkingLevels) !== JSON.stringify(availableThinkingLevels);
+      JSON.stringify(prev?.availableThinkingLevels) !==
+      JSON.stringify(merged.availableThinkingLevels);
     if (
       !wasConnected ||
-      prev?.currentModel !== currentModel ||
-      prev?.currentThinkingLevel !== currentThinkingLevel ||
+      prev?.currentModel !== merged.currentModel ||
+      prev?.currentThinkingLevel !== merged.currentThinkingLevel ||
       modelsChanged ||
       thinkingLevelsChanged
     ) {
@@ -352,37 +327,29 @@ export class BridgeManager extends EventEmitter {
     if (pending.claimedBy) {
       const tab = this.tabs.get(pending.claimedBy);
       if (tab) {
-        tab.lastSeenAt = Date.now();
-        if (typeof rawResult.currentModel === 'string' && rawResult.currentModel.trim()) {
-          tab.currentModel = rawResult.currentModel.trim();
-        }
-        if (Array.isArray(rawResult.availableModels)) {
-          tab.availableModels = rawResult.availableModels;
-        }
-        if (tab.currentModel && tab.availableModels && tab.availableModels.length > 0) {
-          tab.availableModels = syncModelOptionSelection(tab.availableModels, tab.currentModel);
-        }
-        if (typeof rawResult.currentThinkingLevel === 'string') {
-          const trimmedLevel = rawResult.currentThinkingLevel.trim();
-          if (trimmedLevel) {
-            tab.currentThinkingLevel = trimmedLevel;
-          } else {
-            delete tab.currentThinkingLevel;
-          }
-        }
-        if (Array.isArray(rawResult.availableThinkingLevels)) {
-          tab.availableThinkingLevels = rawResult.availableThinkingLevels;
-        }
-        if (
-          tab.currentThinkingLevel &&
-          tab.availableThinkingLevels &&
-          tab.availableThinkingLevels.length > 0
-        ) {
-          tab.availableThinkingLevels = syncThinkingOptionSelection(
-            tab.availableThinkingLevels,
-            tab.currentThinkingLevel,
-          );
-        }
+        const merged = mergeBridgeModelState(tab, {
+          currentModel:
+            typeof rawResult.currentModel === 'string' ? rawResult.currentModel : undefined,
+          availableModels: Array.isArray(rawResult.availableModels)
+            ? rawResult.availableModels
+            : undefined,
+          currentThinkingLevel:
+            typeof rawResult.currentThinkingLevel === 'string'
+              ? rawResult.currentThinkingLevel
+              : undefined,
+          availableThinkingLevels: Array.isArray(rawResult.availableThinkingLevels)
+            ? rawResult.availableThinkingLevels
+            : undefined,
+        });
+        this.tabs.set(pending.claimedBy, {
+          tabId: tab.tabId,
+          url: tab.url,
+          title: tab.title,
+          streaming: tab.streaming,
+          hasDraft: tab.hasDraft,
+          ...merged,
+          lastSeenAt: Date.now(),
+        });
       }
     }
 

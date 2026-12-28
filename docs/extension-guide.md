@@ -5,6 +5,12 @@
 ## 1. 架构与安全约束
 
 - **零前端框架**：全部 UI 使用原生 TypeScript + Shadow DOM 隔离样式，通过 `packages/extension/scripts/build.mjs`（esbuild）打包至 `packages/extension/dist/`。
+- **模块化分层**：
+  - `content.ts`：组合根入口（`Sidebar` 绑定、状态轮询与上下文失效统一清理）。
+  - `bridge-worker.ts`：反重力外置大脑长轮询链路，通过 `@gemini-mcp/shared` 的 `mergeBridgeModelState()` 维护单一模型/思考等级状态。
+  - `mcp-scanner.ts`：网页 MCP 工具卡片扫描、SPA 历史防重放与自动批量执行。
+  - `gemini-adapter.ts` / `gemini-model-menu.ts` / `response-markdown.ts` / `dom-utils.ts`：基础页面适配、双层模型菜单探测、回复 Markdown 提取与共享 DOM 工具。
+  - `sidebar.ts` / `sidebar-styles.ts` / `tool-card.ts`：控制中心 UI、静态样式与工具执行胶囊。
 - **禁止从 content script 直接 fetch 本地 Proxy**：所有 `http://127.0.0.1:*` 请求必须经 `chrome.runtime.sendMessage` 交由 `background.ts` Service Worker 转发，以绕过 Mixed Content 与 Private Network Access 限制。
 - **防 XSS**：严禁把模型输出或工具结果写入 `innerHTML`。输入文本注入通过逐行创建 `<p>` / `<br>` 并设置 `textContent` 完成；卡片与控制中心同样只使用 `textContent`。
 
@@ -24,6 +30,10 @@ export interface SiteAdapter {
   extractResponseMarkdown(responseEl: HTMLElement): string;
   startNewChat(): Promise<boolean>;
   getCurrentModel(): string | undefined;
+  getCurrentModelAndThinking(
+    knownModels?: BridgeModelOption[],
+    knownLevels?: BridgeThinkingOption[],
+  ): { model?: string; thinkingLevel?: string };
   readVisibleModelOptions(): BridgeModelOption[];
   readVisibleThinkingLevel(): string | undefined;
   readVisibleThinkingOptions(): BridgeThinkingOption[];
@@ -38,12 +48,11 @@ export interface SiteAdapter {
 }
 ```
 
-Gemini Web 改版时，只需集中检查 `gemini-adapter.ts` 顶部的 4 组选择器：
+Gemini Web 改版时，只需集中检查以下选择器维护点：
 
-- `INPUT_SELECTORS`：富文本输入框（Quill `contenteditable`）
-- `SEND_BUTTON_SELECTORS`：发送按钮（找不到或不可用时 `submit()` 会兜底派发 `Enter` 键盘事件）
-- `STOP_BUTTON_SELECTORS`：停止生成按钮（用于判定 `isStreaming()`）
-- `NEW_CHAT_SELECTORS`：新对话按钮（当前已处于空对话且无草稿时直接返回 `true`）
+- `dom-utils.ts` 中的 `SEND_BUTTON_SELECTORS`：发送按钮（供 `submit()` 与 `mcp-scanner.ts` 共享；找不到或不可用时 `submit()` 会兜底派发 `Enter` 键盘事件）
+- `gemini-adapter.ts` 顶部的 `INPUT_SELECTORS`、`STOP_BUTTON_SELECTORS`、`NEW_CHAT_SELECTORS`：富文本输入框、停止生成按钮与新对话按钮
+- `gemini-model-menu.ts` 顶部的 `MODEL_MENU_BUTTON_SELECTOR`、`MODEL_OPTION_SELECTOR_GROUPS` 与 `THINKING_*`：模型与思考等级双层菜单选择器
 
 ### 2026 版 Gemini Web DOM 结构要点
 
@@ -70,15 +79,16 @@ Gemini Web 改版时，只需集中检查 `gemini-adapter.ts` 顶部的 4 组选
 
 ### 3.1 SPA 历史对话防重放
 
-Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面。`content.ts` 通过以下机制避免把旧对话中的 `mcp-call` 自动重放：
+Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面。`mcp-scanner.ts` 通过以下机制避免把旧对话中的 `mcp-call` 自动重放：
 
 - 初始加载时将现有 `model-response` 全部加入 `historicalResponses`。
-- 捕获点击发送按钮和编辑器内回车事件记录 `lastUserSubmitAt`。
+- 捕获用户真实的点击发送按钮（复用 `SEND_BUTTON_SELECTOR`）和编辑器内回车事件记录 `lastUserSubmitAt`（跳过桥接任务期间与非 `isTrusted` 事件）。
 - 检测到 `window.location.href` 变化且并非刚由用户/桥接发起发送时，开启 2s 历史水合窗口，将新出现的消息统一标记为历史消息。
+- 所有 `document` 捕获监听器均绑定 `AbortController`，扩展重载上下文失效时在 `dispose()` 中统一回收。
 
 ### 3.2 桥接回复隔离（防示例 JSON 误执行）
 
-反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。因此 `waitForGeminiReply()` 一旦识别到新的 `targetEl`，会**无条件**同时加入 `historicalResponses` 和 `autoExecutedResponses`，无论当前是全自动、轻确认还是手动模式。
+反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。因此 `bridge-worker.ts` 在 `waitForGeminiReply()` 识别到新回复时以及任务结束的 `finally` 块中（释放 `bridgeJobActive` 之前），都会调用 `mcp-scanner.ts` 的 `protectResponse(el)`，**无条件**将其加入 `historicalResponses` 和 `autoExecutedResponses`，且任务进行期间 `McpScanner` 跳过自动批量执行。
 
 ### 3.3 草稿防覆盖与 `newChat` 失败保护
 

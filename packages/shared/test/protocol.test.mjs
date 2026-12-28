@@ -9,9 +9,11 @@ import {
   formatToolResult,
   formatBatchToolResults,
   classifyThinkingOptionRank,
+  mergeBridgeModelState,
   resolveThinkingLevelSelection,
   splitModelAndThinkingLabel,
   syncModelOptionSelection,
+  syncOptionSelection,
   syncThinkingOptionSelection,
 } from '../dist/index.js';
 
@@ -329,4 +331,160 @@ test('syncModelOptionSelection updates selected flags without mutating original 
 
   assert.equal(syncModelOptionSelection(models, 'unknown'), models);
   assert.equal(syncModelOptionSelection(undefined, 'Neon'), undefined);
+});
+
+test('mergeBridgeModelState preserves existing state when patch fields are omitted', () => {
+  const prev = {
+    currentModel: 'Neon',
+    availableModels: [
+      { id: 'm-helium', name: 'Helium', selected: false, disabled: false },
+      { id: 'm-neon', name: 'Neon', selected: true, disabled: false },
+    ],
+    currentThinkingLevel: '高',
+    availableThinkingLevels: [
+      { name: '低', selected: false, disabled: false },
+      { name: '高', selected: true, disabled: false },
+    ],
+  };
+
+  const merged = mergeBridgeModelState(prev, { currentModel: undefined });
+  assert.deepEqual(merged, prev);
+});
+
+test('mergeBridgeModelState clears stale thinking fields when switching models without thinking patch', () => {
+  const prev = {
+    currentModel: 'Neon',
+    availableModels: [
+      { id: 'm-helium', name: 'Helium', selected: false, disabled: false },
+      { id: 'm-neon', name: 'Neon', selected: true, disabled: false },
+    ],
+    currentThinkingLevel: '高',
+    availableThinkingLevels: [
+      { name: '低', selected: false, disabled: false },
+      { name: '高', selected: true, disabled: false },
+    ],
+  };
+
+  const merged = mergeBridgeModelState(prev, { currentModel: 'Helium' });
+  assert.equal(merged.currentModel, 'Helium');
+  assert.equal(merged.currentThinkingLevel, undefined);
+  assert.equal(merged.availableThinkingLevels, undefined);
+  assert.deepEqual(
+    merged.availableModels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['Helium', true],
+      ['Neon', false],
+    ],
+  );
+});
+
+test('mergeBridgeModelState replaces and syncs both arrays when switching model with thinking payload', () => {
+  const prev = {
+    currentModel: 'Helium',
+    availableModels: [
+      { id: 'm-helium', name: 'Helium', selected: true, disabled: false },
+      { id: 'm-neon', name: 'Neon', selected: false, disabled: false },
+    ],
+  };
+
+  const merged = mergeBridgeModelState(prev, {
+    currentModel: 'Neon',
+    currentThinkingLevel: '中',
+    availableThinkingLevels: [
+      { name: '低', selected: true, disabled: false },
+      { name: '中', selected: false, disabled: false },
+      { name: '高', selected: false, disabled: false },
+    ],
+  });
+
+  assert.equal(merged.currentModel, 'Neon');
+  assert.equal(merged.currentThinkingLevel, '中');
+  assert.deepEqual(
+    merged.availableModels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['Helium', false],
+      ['Neon', true],
+    ],
+  );
+  assert.deepEqual(
+    merged.availableThinkingLevels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['低', false],
+      ['中', true],
+      ['高', false],
+    ],
+  );
+});
+
+test('mergeBridgeModelState supports explicit empty thinking clear on same model', () => {
+  const prev = {
+    currentModel: '自动',
+    availableModels: [
+      { id: 'm-auto', name: '自动', selected: true, disabled: false },
+      { id: 'm-neon', name: 'Neon', selected: false, disabled: false },
+    ],
+    currentThinkingLevel: '低',
+    availableThinkingLevels: [{ name: '低', selected: true, disabled: false }],
+  };
+
+  const merged = mergeBridgeModelState(prev, {
+    currentThinkingLevel: '',
+    availableThinkingLevels: [],
+  });
+
+  assert.equal(merged.currentModel, '自动');
+  assert.equal(merged.availableModels.length, 2);
+  assert.equal(merged.currentThinkingLevel, undefined);
+  assert.deepEqual(merged.availableThinkingLevels, []);
+
+  // Passing only availableThinkingLevels: [] also clears stale currentThinkingLevel.
+  const clearedByEmptyList = mergeBridgeModelState(prev, {
+    availableThinkingLevels: [],
+  });
+  assert.equal(clearedByEmptyList.currentThinkingLevel, undefined);
+  assert.deepEqual(clearedByEmptyList.availableThinkingLevels, []);
+});
+
+test('mergeBridgeModelState ignores empty availableModels so failed probes do not clobber cache', () => {
+  const prev = {
+    currentModel: 'Neon',
+    availableModels: [
+      { id: 'm-helium', name: 'Helium', selected: false, disabled: false },
+      { id: 'm-neon', name: 'Neon', selected: true, disabled: false },
+    ],
+  };
+
+  const merged = mergeBridgeModelState(prev, { availableModels: [] });
+  assert.equal(merged.availableModels.length, 2);
+  assert.equal(merged.availableModels[1].selected, true);
+});
+
+test('mergeBridgeModelState normalizes model comparison so case/whitespace differences do not wipe thinking cache', () => {
+  const prev = {
+    currentModel: 'Neon',
+    currentThinkingLevel: '高',
+    availableThinkingLevels: [
+      { name: '低', selected: false, disabled: false },
+      { name: '高', selected: true, disabled: false },
+    ],
+  };
+
+  const merged = mergeBridgeModelState(prev, { currentModel: '  neon  ' });
+  assert.equal(merged.currentThinkingLevel, '高');
+  assert.equal(merged.availableThinkingLevels.length, 2);
+  assert.equal(merged.availableThinkingLevels[1].selected, true);
+});
+
+test('syncOptionSelection matches by id and name while preserving untouched fields', () => {
+  const options = [
+    { id: 'opt-1', name: 'Alpha', description: 'First', selected: true, disabled: false },
+    { id: 'opt-2', name: 'Beta', description: 'Second', selected: false, disabled: true },
+  ];
+
+  const byId = syncOptionSelection(options, 'opt-2');
+  assert.equal(byId[0].selected, false);
+  assert.equal(byId[1].selected, true);
+  assert.equal(byId[1].description, 'Second');
+  assert.equal(byId[1].disabled, true);
+  assert.equal(options[0].selected, true);
 });

@@ -72,7 +72,7 @@ export interface ToolCallResult {
   error?: string;
 }
 
-export interface BridgeModelOption {
+export interface BridgeSelectOption {
   id?: string;
   name: string;
   description?: string;
@@ -80,12 +80,22 @@ export interface BridgeModelOption {
   disabled?: boolean;
 }
 
-export interface BridgeThinkingOption {
-  id?: string;
-  name: string;
-  description?: string;
-  selected?: boolean;
-  disabled?: boolean;
+export interface BridgeModelOption extends BridgeSelectOption {}
+
+export interface BridgeThinkingOption extends BridgeSelectOption {}
+
+export interface BridgeModelState {
+  currentModel?: string;
+  availableModels?: BridgeModelOption[];
+  currentThinkingLevel?: string;
+  availableThinkingLevels?: BridgeThinkingOption[];
+}
+
+export interface BridgeModelStatePatch {
+  currentModel?: string;
+  availableModels?: BridgeModelOption[];
+  currentThinkingLevel?: string;
+  availableThinkingLevels?: BridgeThinkingOption[];
 }
 
 export interface BridgeTabInfo {
