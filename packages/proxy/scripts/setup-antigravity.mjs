@@ -75,7 +75,7 @@ function installPlugin(targetDir, mode, port) {
     throw new Error(`Plugin source directory not found: ${pluginSourceDir}`);
   }
 
-  fs.rmSync(targetDir, { recursive: true, force: true });
+  // Update files in-place so reinstalling succeeds on Windows even while Antigravity watches the directory.
   fs.mkdirSync(path.join(targetDir, 'rules'), { recursive: true });
   fs.mkdirSync(path.join(targetDir, 'skills', 'gemini-advisor'), { recursive: true });
 
@@ -124,7 +124,16 @@ function uninstallPlugin(targetDir) {
     console.log(`[uninstall] Plugin not found at ${targetDir} (nothing to remove).`);
     return;
   }
-  fs.rmSync(targetDir, { recursive: true, force: true });
+  try {
+    fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+  } catch (err) {
+    if (err && (err.code === 'EPERM' || err.code === 'EBUSY')) {
+      console.error(`[uninstall] 目录被占用，无法删除：${targetDir}`);
+      console.error('[uninstall] 请先关闭反重力（或在设置中停用 gemini-web-advisor 插件）后再重试卸载。');
+      process.exit(1);
+    }
+    throw err;
+  }
   console.log(`[uninstall] Removed Antigravity plugin -> ${targetDir}`);
 }
 

@@ -365,6 +365,14 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
     const rulesBytes = fs.statSync(path.join(targetDir, 'rules', 'AGENTS.md')).size;
     assert.ok(rulesBytes > 200 && rulesBytes < 24000);
 
+    // Reinstall updates files in-place without deleting targetDir (avoids Windows EPERM when watched).
+    const sentinel = path.join(targetDir, '.keep-sentinel');
+    fs.writeFileSync(sentinel, 'keep', 'utf-8');
+    execFileSync(process.execPath, [setupScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3097']);
+    assert.ok(fs.existsSync(sentinel));
+    const updatedMcp = JSON.parse(fs.readFileSync(path.join(targetDir, 'mcp_config.json'), 'utf-8'));
+    assert.equal(updatedMcp.mcpServers['gemini-web'].env.GEMINI_MCP_PROXY_URL, 'http://127.0.0.1:3097');
+
     execFileSync(process.execPath, [setupScriptPath, '--uninstall', '--target', targetDir]);
     assert.equal(fs.existsSync(targetDir), false);
   } finally {
