@@ -786,3 +786,79 @@ test('BridgeManager keeps availableThinkingLevels.selected synced with currentTh
   await thirdWaiter;
   bridge.close();
 });
+
+test('BridgeManager keeps availableModels.selected synced with currentModel', async () => {
+  const bridge = new BridgeManager();
+  const initialModels = [
+    { id: 'm-auto', name: '自动', selected: false, disabled: false },
+    { id: 'm-helium', name: 'Helium', selected: false, disabled: false },
+    { id: 'm-neon', name: 'Neon', selected: true, disabled: false },
+  ];
+
+  const ac = new AbortController();
+  const firstWaiter = bridge.waitForNextJob(
+    {
+      tabId: 'tab_model',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: 'Neon',
+      availableModels: initialModels,
+    },
+    10000,
+    ac.signal,
+  );
+
+  // Poll updates only currentModel -> 自动 without sending a new availableModels list.
+  const secondWaiter = bridge.waitForNextJob(
+    {
+      tabId: 'tab_model',
+      url: 'https://gemini.google.com/app',
+      title: 'Gemini',
+      streaming: false,
+      hasDraft: false,
+      currentModel: '自动',
+    },
+    10000,
+    ac.signal,
+  );
+
+  const afterPoll = bridge.getStatus();
+  assert.equal(afterPoll.currentModel, '自动');
+  assert.deepEqual(
+    afterPoll.availableModels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['自动', true],
+      ['Helium', false],
+      ['Neon', false],
+    ],
+  );
+
+  // completeJob updates only currentModel -> Helium without sending availableModels.
+  const askPromise = bridge.enqueueAsk({ prompt: 'model sync', timeoutMs: 10000 });
+  const job = await secondWaiter;
+  assert.ok(job);
+  bridge.completeJob(job.id, {
+    ok: true,
+    reply: 'OK',
+    currentModel: 'Helium',
+    durationMs: 25,
+  });
+  await askPromise;
+
+  const afterComplete = bridge.getStatus();
+  assert.equal(afterComplete.currentModel, 'Helium');
+  assert.deepEqual(
+    afterComplete.availableModels.map((opt) => [opt.name, opt.selected]),
+    [
+      ['自动', false],
+      ['Helium', true],
+      ['Neon', false],
+    ],
+  );
+
+  ac.abort();
+  await firstWaiter;
+  bridge.close();
+});

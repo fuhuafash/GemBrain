@@ -2,6 +2,7 @@ import {
   buildSystemPrompt,
   formatBatchToolResults,
   parseToolCallBlock,
+  syncModelOptionSelection,
   syncThinkingOptionSelection,
   type AggregatedTool,
   type BridgeJob,
@@ -96,6 +97,9 @@ async function init(): Promise<void> {
       cachedThinkingLevels = undefined;
     }
     lastObservedModel = normalized;
+    if (cachedModels && cachedModels.length > 0) {
+      cachedModels = syncModelOptionSelection(cachedModels, normalized);
+    }
   };
 
   const syncCachedThinkingSelection = (level?: string): void => {
@@ -134,11 +138,11 @@ async function init(): Promise<void> {
       if (!target.closest(MODEL_MENU_BUTTON_SELECTOR)) return;
       window.setTimeout(() => {
         if (bridgeJobActive) return;
-        observeCurrentModelAndThinking();
         const opts = adapter.readVisibleModelOptions();
         if (opts.length > 0) {
           cachedModels = opts;
         }
+        observeCurrentModelAndThinking();
         const level = adapter.readVisibleThinkingLevel();
         if (level) {
           syncCachedThinkingSelection(level);
@@ -677,7 +681,7 @@ async function init(): Promise<void> {
         const listed = await adapter.listModels();
         syncObservedModel(listed.currentModel);
         if (listed.availableModels.length > 0) {
-          cachedModels = listed.availableModels;
+          cachedModels = syncModelOptionSelection(listed.availableModels, lastObservedModel);
         }
         if (listed.availableThinkingLevels !== undefined) {
           cachedThinkingLevels = listed.availableThinkingLevels;
@@ -734,6 +738,7 @@ async function init(): Promise<void> {
           cachedThinkingLevels = undefined;
           if (selectRes.currentModel) {
             lastObservedModel = selectRes.currentModel;
+            cachedModels = syncModelOptionSelection(cachedModels, lastObservedModel);
           }
           await sleep(220);
         } else {

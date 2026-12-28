@@ -11,6 +11,7 @@ import {
   classifyThinkingOptionRank,
   resolveThinkingLevelSelection,
   splitModelAndThinkingLabel,
+  syncModelOptionSelection,
   syncThinkingOptionSelection,
 } from '../dist/index.js';
 
@@ -302,4 +303,30 @@ test('syncThinkingOptionSelection updates selected flags or leaves unmatched lis
 
   const unmatched = syncThinkingOptionSelection(levels, 'nonexistent');
   assert.equal(unmatched, levels);
+});
+
+test('syncModelOptionSelection updates selected flags without mutating original list', () => {
+  const models = [
+    { id: 'm-auto', name: '自动', description: '自适应', selected: false, disabled: false },
+    { id: 'm-helium', name: 'Helium', description: '日常', selected: true, disabled: false },
+    { id: 'm-neon', name: 'Neon', description: '分析', selected: false, disabled: false },
+  ];
+
+  const byName = syncModelOptionSelection(models, 'neon');
+  assert.deepEqual(
+    byName.map((opt) => [opt.name, opt.selected]),
+    [
+      ['自动', false],
+      ['Helium', false],
+      ['Neon', true],
+    ],
+  );
+  assert.equal(models[1].selected, true);
+
+  const byId = syncModelOptionSelection(models, 'm-auto');
+  assert.equal(byId[0].selected, true);
+  assert.equal(byId[1].selected, false);
+
+  assert.equal(syncModelOptionSelection(models, 'unknown'), models);
+  assert.equal(syncModelOptionSelection(undefined, 'Neon'), undefined);
 });

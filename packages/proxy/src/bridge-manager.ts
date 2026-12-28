@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import {
+  syncModelOptionSelection,
   syncThinkingOptionSelection,
   type BridgeJob,
   type BridgeJobResult,
@@ -99,8 +100,11 @@ export class BridgeManager extends EventEmitter {
     const modelChanged = Boolean(
       prev?.currentModel && currentModel && prev.currentModel !== currentModel,
     );
-    const availableModels =
+    let availableModels =
       info.availableModels !== undefined ? info.availableModels : prev?.availableModels;
+    if (currentModel && availableModels && availableModels.length > 0) {
+      availableModels = syncModelOptionSelection(availableModels, currentModel);
+    }
 
     let currentThinkingLevel: string | undefined;
     if (info.currentThinkingLevel !== undefined) {
@@ -130,14 +134,15 @@ export class BridgeManager extends EventEmitter {
       ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
       lastSeenAt: Date.now(),
     });
+    const modelsChanged =
+      JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels);
     const thinkingLevelsChanged =
       JSON.stringify(prev?.availableThinkingLevels) !== JSON.stringify(availableThinkingLevels);
     if (
       !wasConnected ||
       prev?.currentModel !== currentModel ||
       prev?.currentThinkingLevel !== currentThinkingLevel ||
-      (info.availableModels !== undefined &&
-        JSON.stringify(prev?.availableModels) !== JSON.stringify(availableModels)) ||
+      modelsChanged ||
       thinkingLevelsChanged
     ) {
       this.emitChange();
@@ -353,6 +358,9 @@ export class BridgeManager extends EventEmitter {
         }
         if (Array.isArray(rawResult.availableModels)) {
           tab.availableModels = rawResult.availableModels;
+        }
+        if (tab.currentModel && tab.availableModels && tab.availableModels.length > 0) {
+          tab.availableModels = syncModelOptionSelection(tab.availableModels, tab.currentModel);
         }
         if (typeof rawResult.currentThinkingLevel === 'string') {
           const trimmedLevel = rawResult.currentThinkingLevel.trim();
