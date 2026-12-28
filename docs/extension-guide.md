@@ -88,11 +88,12 @@ Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面
 
 ### 3.4 Thinking 模型过滤与 Markdown 序列化
 
-`extractResponseMarkdown()` 遵循以下规则：
+提取逻辑拆分在 `packages/extension/src/response-markdown.ts` 中，遵循以下规则：
 
-1. 优先选择 `message-content .markdown` 或 `message-content`，再退回不在 `<model-thoughts>` 内的 `.markdown`。
-2. 遍历节点时显式跳过 `<model-thoughts>`、`[data-test-id="thoughts-content"]`、`[data-gemini-mcp-card]`、`#gemini-mcp-root`、`BUTTON`/`STYLE`/`SCRIPT`/`SVG`。
-3. 保留 `<code-block>` 与 `<pre>` 的语言围栏（兼容 header decoration 提取），并将 `<table>` 转为标准 GFM Markdown 表格（转义单元格内 `|`）。
+1. 优先选择未忽略的 `message-content .markdown` 或 `message-content`，再退回 `[data-model-response-turn-id]`、`.markdown` 与 `responseEl`。
+2. 跳过 `<model-thoughts>`、思考/执行过程容器（含 `data-testid="ice-code-block"`、`thoughts-*`、`thinking-*`、`code-execution*`）、`data-hide-from-message-actions`、`hidden`、`inert`、`aria-hidden="true"`、不可见节点、`[data-gemini-mcp-card]`、`#gemini-mcp-root` 以及 `BUTTON`/`STYLE`/`SCRIPT`/`SVG`/`NOSCRIPT`。
+3. 兼容旧版 `<code-block>` 与 2026 版 `[data-testid="code-block"]`（以及无 `testid` 的单 `<pre>` 包装容器）：从头栏（如 `[data-suppress-highlight-to-ask] span`）、`[role="region"][aria-label]` 与 `language-*` 类名提取并规范化围栏语言（保留 `mcp-call`/`mcp-result`，排除 `代码输出`/`复制代码` 等 UI 文案），代码内含 `` ``` `` 时自动提升围栏反引号数。
+4. `extractCodeBlocks()` 复用同一容器识别逻辑返回外层包装元素，确保 `mcp-call` 自动折叠时连同头栏一并隐藏；`<table>` 转为标准 GFM Markdown 表格（转义单元格内 `|`）。
 
 ### 3.5 页面主题同步与内存清理
 

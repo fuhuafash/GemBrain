@@ -3,15 +3,13 @@ import {
   type BridgeModelOption,
   type BridgeThinkingOption,
 } from '@gemini-mcp/shared';
+import {
+  extractCodeBlocksFromElement,
+  extractResponseMarkdown as extractResponseMarkdownFromElement,
+  type ExtractedCodeBlock,
+} from './response-markdown.js';
 
-export interface ExtractedCodeBlock {
-  /** DOM element to mount the tool pill immediately after. */
-  element: HTMLElement;
-  /** Detected code fence language (empty string if absent). */
-  lang: string;
-  /** Raw code text inside the block. */
-  code: string;
-}
+export type { ExtractedCodeBlock };
 
 export interface ModelSelectResult {
   ok: boolean;
@@ -455,167 +453,6 @@ function appendLinesAsParagraphs(container: HTMLElement, text: string): void {
   }
 }
 
-function readLangFromClass(el: Element | null): string {
-  if (!el) return '';
-  const match = /(?:^|\s)(?:language|lang)-([a-zA-Z0-9_-]+)/.exec(el.className || '');
-  return match ? match[1] : '';
-}
-
-function readLangFromHeader(codeBlockEl: HTMLElement): string {
-  const headerSelectors = [
-    '.code-block-decoration span',
-    '.code-block-decoration',
-    '[class*="header"] span',
-    '[class*="language"]',
-  ];
-
-  for (const sel of headerSelectors) {
-    const candidate = codeBlockEl.querySelector(sel);
-    if (!candidate) continue;
-    const text = (candidate.textContent ?? '').trim().toLowerCase();
-    if (text && text.length <= 24 && /^[a-z0-9_-]+$/i.test(text) && text !== 'code') {
-      return text;
-    }
-  }
-  return '';
-}
-
-function nodeToMarkdown(node: Node): string {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent ?? '';
-  }
-  if (!(node instanceof HTMLElement)) {
-    return '';
-  }
-
-  // Skip injected GemBridge UI cards, thinking blocks, and non-content elements.
-  if (
-    node.hasAttribute('data-gemini-mcp-card') ||
-    node.id === 'gemini-mcp-root' ||
-    node.tagName === 'MODEL-THOUGHTS' ||
-    node.getAttribute('data-test-id') === 'thoughts-content' ||
-    node.getAttribute('data-testid') === 'thoughts-content' ||
-    node.tagName === 'BUTTON' ||
-    node.tagName === 'STYLE' ||
-    node.tagName === 'SCRIPT' ||
-    node.tagName === 'SVG'
-  ) {
-    return '';
-  }
-
-  const tag = node.tagName.toLowerCase();
-
-  if (tag === 'code-block') {
-    const codeEl = node.querySelector('pre code, code');
-    const code = (codeEl?.textContent ?? '').replace(/\n$/, '');
-    const lang =
-      readLangFromClass(codeEl) ||
-      readLangFromClass(node.querySelector('pre')) ||
-      readLangFromHeader(node);
-    return `\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`;
-  }
-
-  if (tag === 'pre') {
-    const codeEl = node.querySelector('code');
-    const code = ((codeEl ?? node).textContent ?? '').replace(/\n$/, '');
-    const lang = readLangFromClass(codeEl) || readLangFromClass(node);
-    return `\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`;
-  }
-
-  if (tag === 'code') {
-    const text = node.textContent ?? '';
-    return text.includes('\n') ? `\`\`\`\n${text}\n\`\`\`` : `\`${text}\``;
-  }
-
-  if (tag === 'br') return '\n';
-
-  if (tag === 'strong' || tag === 'b') {
-    return `**${childrenToMarkdown(node)}**`;
-  }
-  if (tag === 'em' || tag === 'i') {
-    return `*${childrenToMarkdown(node)}*`;
-  }
-  if (tag === 'a') {
-    const href = node.getAttribute('href') ?? '';
-    const label = childrenToMarkdown(node).trim();
-    return href && label ? `[${label}](${href})` : label;
-  }
-
-  if (/^h[1-6]$/.test(tag)) {
-    const level = Number(tag[1]);
-    return `\n\n${'#'.repeat(level)} ${childrenToMarkdown(node).trim()}\n\n`;
-  }
-
-  if (tag === 'blockquote') {
-    const inner = childrenToMarkdown(node)
-      .trim()
-      .split('\n')
-      .map((line) => `> ${line}`)
-      .join('\n');
-    return `\n\n${inner}\n\n`;
-  }
-
-  if (tag === 'ul') {
-    const items = Array.from(node.children)
-      .filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName.toLowerCase() === 'li')
-      .map((li) => `- ${childrenToMarkdown(li).trim()}`)
-      .join('\n');
-    return `\n\n${items}\n\n`;
-  }
-
-  if (tag === 'ol') {
-    const items = Array.from(node.children)
-      .filter((c): c is HTMLElement => c instanceof HTMLElement && c.tagName.toLowerCase() === 'li')
-      .map((li, i) => `${i + 1}. ${childrenToMarkdown(li).trim()}`)
-      .join('\n');
-    return `\n\n${items}\n\n`;
-  }
-
-  if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article') {
-    const inner = childrenToMarkdown(node);
-    if (!inner.trim()) return '';
-    return tag === 'p' ? `\n\n${inner.trim()}\n\n` : inner;
-  }
-
-  if (tag === 'table') {
-    const rows = Array.from(node.querySelectorAll('tr')).filter(
-      (tr): tr is HTMLTableRowElement => tr instanceof HTMLTableRowElement,
-    );
-    if (rows.length === 0) return '';
-    const matrix = rows.map((tr) =>
-      Array.from(tr.querySelectorAll('th, td')).map((cell) =>
-        childrenToMarkdown(cell as HTMLElement)
-          .replace(/\s+/g, ' ')
-          .replace(/\|/g, '\\|')
-          .trim(),
-      ),
-    );
-    const colCount = Math.max(...matrix.map((r) => r.length), 0);
-    if (colCount === 0) return '';
-    const padRow = (r: string[]) => {
-      const copy = r.slice();
-      while (copy.length < colCount) copy.push('');
-      return `| ${copy.join(' | ')} |`;
-    };
-    const header = padRow(matrix[0]);
-    const separator = `| ${Array(colCount).fill('---').join(' | ')} |`;
-    const body = matrix.slice(1).map(padRow);
-    return `\n\n${[header, separator, ...body].join('\n')}\n\n`;
-  }
-
-  if (tag === 'hr') return '\n\n---\n\n';
-
-  return childrenToMarkdown(node);
-}
-
-function childrenToMarkdown(el: HTMLElement): string {
-  let out = '';
-  for (const child of el.childNodes) {
-    out += nodeToMarkdown(child);
-  }
-  return out;
-}
-
 export class GeminiWebAdapter implements SiteAdapter {
   getInputElement(): HTMLElement | null {
     for (const sel of INPUT_SELECTORS) {
@@ -741,63 +578,11 @@ export class GeminiWebAdapter implements SiteAdapter {
   }
 
   extractCodeBlocks(responseEl: HTMLElement): ExtractedCodeBlock[] {
-    const results: ExtractedCodeBlock[] = [];
-    const seen = new Set<HTMLElement>();
-
-    const codeBlocks = responseEl.querySelectorAll<HTMLElement>('code-block');
-    for (const cb of codeBlocks) {
-      const codeEl = cb.querySelector('pre code, code');
-      if (!codeEl) continue;
-      const code = codeEl.textContent ?? '';
-      const lang =
-        readLangFromClass(codeEl) ||
-        readLangFromClass(cb.querySelector('pre')) ||
-        readLangFromHeader(cb);
-      results.push({ element: cb, lang, code });
-      seen.add(cb);
-    }
-
-    const preBlocks = responseEl.querySelectorAll<HTMLElement>('pre');
-    for (const pre of preBlocks) {
-      if (pre.closest('code-block')) continue;
-      if (seen.has(pre)) continue;
-      const codeEl = pre.querySelector('code');
-      const code = (codeEl ?? pre).textContent ?? '';
-      const lang = readLangFromClass(codeEl) || readLangFromClass(pre);
-      results.push({ element: pre, lang, code });
-      seen.add(pre);
-    }
-
-    return results;
+    return extractCodeBlocksFromElement(responseEl);
   }
 
   extractResponseMarkdown(responseEl: HTMLElement): string {
-    const hasText = (el: HTMLElement | null | undefined): el is HTMLElement =>
-      Boolean(el && (el.textContent ?? '').trim().length > 0);
-    const notThought = (el: HTMLElement): boolean =>
-      !el.closest('model-thoughts, [data-test-id="thoughts-content"], [data-testid="thoughts-content"]');
-
-    const contentMarkdown = Array.from(
-      responseEl.querySelectorAll<HTMLElement>('message-content .markdown'),
-    ).find((el) => notThought(el) && hasText(el));
-    const contentRoot = Array.from(
-      responseEl.querySelectorAll<HTMLElement>('message-content'),
-    ).find((el) => notThought(el) && hasText(el));
-    const turnRoot = Array.from(
-      responseEl.querySelectorAll<HTMLElement>('[data-model-response-turn-id]'),
-    ).find((el) => notThought(el) && hasText(el));
-    const nonThoughtMarkdown = Array.from(
-      responseEl.querySelectorAll<HTMLElement>('.markdown'),
-    ).find((el) => notThought(el) && hasText(el));
-    const root = contentMarkdown || contentRoot || turnRoot || nonThoughtMarkdown || responseEl;
-
-    const md = childrenToMarkdown(root)
-      .replace(/[ \t]+\n/g, '\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
-    if (md) return md;
-    return (root.innerText || root.textContent || '').trim();
+    return extractResponseMarkdownFromElement(responseEl);
   }
 
   async startNewChat(): Promise<boolean> {

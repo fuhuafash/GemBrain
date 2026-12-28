@@ -28,6 +28,7 @@ npm test
     - `setup-antigravity.mjs --legacy-mcp` 合并与 `.bak` 备份
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起
+  - `packages/extension/test/response-markdown.test.mjs`（8 项）：2026 版 `ice-code-block` 折叠/展开态过滤、`[data-testid="code-block"]` 语言围栏提取与头栏不外泄、无思考区普通表格回复兼容、旧版 `<code-block>`/`<model-thoughts>` 兼容、`mcp-call` 外层包装容器识别、内嵌 `` ``` `` 围栏升级与语言别名映射。
 
 ### 离线测试原则
 

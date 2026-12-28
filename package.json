@@ -26,7 +26,7 @@
     "build:extension": "npm --workspace=@gemini-mcp/extension run build",
     "build": "npm run build:shared && npm run build:proxy && npm run build:extension",
     "typecheck": "npm --workspace=@gemini-mcp/shared run typecheck && npm --workspace=@gemini-mcp/proxy run typecheck && npm --workspace=@gemini-mcp/extension run typecheck",
-    "test": "npm run build:shared && npm run build:proxy && npm --workspace=@gemini-mcp/shared test && npm --workspace=@gemini-mcp/proxy test",
+    "test": "npm run build:shared && npm run build:proxy && npm --workspace=@gemini-mcp/shared test && npm --workspace=@gemini-mcp/proxy test && npm --workspace=@gemini-mcp/extension test",
     "start:proxy": "node packages/proxy/dist/cli.js",
     "setup:antigravity": "node packages/proxy/scripts/setup-antigravity.mjs",
     "uninstall:antigravity": "node packages/proxy/scripts/setup-antigravity.mjs --uninstall"
