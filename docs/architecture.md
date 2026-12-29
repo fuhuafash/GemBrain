@@ -53,6 +53,8 @@ sequenceDiagram
     Stdio-->>AGY: MCP 工具响应
 ```
 
+> 说明：上图展示默认的 `mcp-stdio.js` 自动拉起路径；若采用直连 HTTP `/mcp` 模式，Antigravity 直接向无状态 `/mcp` 端点发起请求，跳过 `mcp-stdio.js` 进程。
+
 ### 2.2 Gemini 网页调用本地/远程 MCP 工具
 
 ```mermaid
@@ -103,6 +105,28 @@ sequenceDiagram
 1. 读取 `~/.gemini/config/mcp_config.json`（除非传入 `--no-antigravity-sync`），兼容 `url` 与 `serverUrl`。
 2. 读取本地可选的 `config.json`（同名项覆盖前者）。
 3. 若两处文件都不存在，零配置直接启动桥接服务。
+
+本地 `config.json` 可从仓库根目录的 `config.example.json` 复制并按需修改。`mcpServers.<name>` 支持以下字段：
+
+- `type`：可选，支持 `stdio`、`streamable-http`、`sse`、`http`（省略时有 `command` 推断为 `stdio`，有 `url` / `serverUrl` 推断为 `http`）
+- `stdio` 服务：`command`（必填）、`args`、`env`、`cwd`
+- 远程服务：`url` 或 `serverUrl`（二选一必填）、`headers`
+- 通用字段：`enabled`（默认 `true`）、`timeoutMs`（默认 `60000`）
+
+### 环境变量
+
+| 变量 | 作用模块 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `MCP_CONFIG` | `cli.ts` | `./config.json` | 可选本地外部 MCP 配置文件路径 |
+| `MCP_PROXY_PORT` | `cli.ts` | `3006` | Proxy HTTP 监听端口 |
+| `MCP_PROXY_HOST` | `cli.ts` | `127.0.0.1` | Proxy HTTP 绑定地址 |
+| `MCP_PROXY_TOKEN` | `cli.ts` | 无 | `/api/*` 与 `/mcp` 的可选 Bearer 鉴权令牌（等同 `--token`） |
+| `MCP_NO_ANTIGRAVITY_SYNC` | `cli.ts` | 未开启 | 设为 `1` 时禁用自动导入 `~/.gemini/config/mcp_config.json` |
+| `GEMINI_MCP_PROXY_URL` | `mcp-stdio.ts` | `http://127.0.0.1:3006` | `mcp-stdio.js` 连接或自动拉起的 Proxy 地址 |
+| `GEMINI_MCP_PROXY_TOKEN` | `mcp-stdio.ts` | 无 | `mcp-stdio.js` 访问 Proxy 及自动拉起时透传 `--token` 的 Bearer 令牌 |
+| `GEMBRIDGE_NO_PAUSE` | `start-gemini-mcp.cmd` / `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本交互确认与 Windows 结束暂停（不影响 `cli.ts`） |
+
+> 开启 Bearer 鉴权（`MCP_PROXY_TOKEN` 或 `--token`）后，除 `GET /health` 外全部 `/api/*` 与 `/mcp` 都会校验令牌：Chrome 扩展需在控制中心「访问令牌」中填入同一令牌，`mcp-stdio.js` 需配置 `GEMINI_MCP_PROXY_TOKEN`，直连 `/mcp` 的客户端需附带 `Authorization: Bearer <token>`。
 
 为防止 Proxy 把自己当成外部 MCP 递归连接，`isSelfServerEntry()` 会自动跳过以下条目：
 

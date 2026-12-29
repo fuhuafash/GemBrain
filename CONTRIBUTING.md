@@ -24,9 +24,14 @@ npm test
 
 ## Updating Gemini Web DOM Selectors
 
-Gemini Web updates its DOM periodically. All selectors and page interaction helpers live in:
+Gemini Web updates its DOM periodically. Selectors and page interaction helpers are split across:
 
-- `packages/extension/src/gemini-adapter.ts`
+- `packages/extension/src/gemini-adapter.ts` (input, stop button, new chat, and `SiteAdapter` entry points)
+- `packages/extension/src/dom-utils.ts` (shared `SEND_BUTTON_SELECTORS` and visibility helpers)
+- `packages/extension/src/gemini-model-menu.ts` (model and thinking-level submenu selectors and probing)
+- `packages/extension/src/response-markdown.ts` (thinking/code-block filtering and Markdown extraction)
+
+See [Chrome Extension Guide](docs/extension-guide.md) for current 2026 Gemini Web DOM notes and invariants.
 
 If you add support for another web AI UI (e.g., Google AI Studio), implement the `SiteAdapter` interface in a new file under `packages/extension/src/` and register it in `content.ts`.
 

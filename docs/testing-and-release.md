@@ -40,7 +40,7 @@ npm test
 - HTTP 测试服务统一绑定 `127.0.0.1` 端口 `0`（随机空闲端口）。
 - 安装脚本测试必须传 `--target <os.tmpdir() 下的临时目录>`，严禁触碰真实 `~/.gemini/config/`。
 
-## 2. Windows 脚本实测方法
+## 2. 启动脚本实测方法
 
 改动 `start-gemini-mcp.cmd`、`start-gemini-mcp.sh`、`setup-antigravity.mjs` 或 `start-gemini-mcp.mjs` 后，用真实入口脚本验证：
 
@@ -67,7 +67,7 @@ rm -rf "$tmp"
 2. 确认右下角出现 **GemBridge** 灵动胶囊，Proxy 启动后圆点变绿。
 3. 在 Gemini 网页切换浅色/深色主题，确认胶囊、控制中心和工具执行条同步跟随。
 4. 从反重力调用 `gemini_web_status({ refreshModels: true })`，确认返回 `currentModel`、`availableModels`、`currentThinkingLevel` 与 `availableThinkingLevels`，且双层菜单自动收起不遮挡输入框。
-5. 调用 `gemini_web_ask` 验证思考强度同步：对齐档位（如 `High -> 高`）无告警且面板徽标显示 `Neon (高)`；超档位（如 `XHigh`）自动降级到 `高` 并附 `[GemBridge] 思考等级提示`；传 `max` 或在 Orchestrator 模式下选最高可用档且无降级告警；无思考等级选项的模型跳过不报错。
+5. 调用 `gemini_web_ask` 验证思考强度同步：对齐档位（示例：`thinkingLevel: "high"` 对应页面 `高`）无告警且面板徽标与当前选中态一致（如 `Neon (高)`，以当前账号实际模型名为准）；不支持的更高档位（示例：`xhigh`）自动降级到最接近的可用档并附 `[GemBridge] 思考等级提示`；传 `max` 或在 Orchestrator 模式下自动选最高可用档且无降级告警；无思考等级选项的模型跳过不报错。
 6. 使用 Thinking 模型时确认返回结果不含 `<model-thoughts>` 思考过程，且 Markdown 表格与代码块完整。
 7. 在输入框输入草稿后触发 `gemini_web_ask(newChat: false)`，确认草稿未被覆盖并返回友好错误。
 8. 在左侧栏切换到包含 `mcp-call` 的历史对话，确认不会自动重放工具调用。
@@ -76,7 +76,7 @@ rm -rf "$tmp"
 
 - [ ] `npm run build`、`npm run typecheck`、`npm test` 全部通过（与 `.github/workflows/ci.yml` 一致）。
 - [ ] 修改 `package.json` 的名称、版本或依赖时，已同步更新 `package-lock.json`（保障 CI `npm ci`）。
-- [ ] `git status --short` 中没有 `node_modules/`、`dist/`、`config.json`、`*.bak` 或本地 `AGENTS.md`。
+- [ ] `git status --short` 中没有 `node_modules/`、`dist/`、`config.json`、`*.bak` 或根目录 `/AGENTS.md`（本地规则、已写入 `.gitignore`，注意与受跟踪的 `plugin/gemini-web-advisor/rules/AGENTS.md` 区分）。
 - [ ] `plugin/gemini-web-advisor/rules/AGENTS.md` 未被 `.gitignore` 误忽略，且体积远低于 24 KB 上限。
 - [ ] 仓库文本中无个人用户名或本机绝对路径残留。
 - [ ] `start-gemini-mcp.sh` 保持 `100755` 可执行位；Windows 脚本保持 CRLF + 纯 ASCII。

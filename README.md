@@ -45,7 +45,6 @@ npm install && npm run build
 > - 仅安装反重力插件：`npm run setup:antigravity`
 > - 卸载插件：`npm run uninstall:antigravity`
 > - 仅注册 MCP 工具，不装外置大脑规则：`npm run setup:antigravity -- --legacy-mcp`
-> - 免重复授权：在反重力 **设置 -> 权限 -> 工具权限 -> MCP 工具** 中添加允许规则 `gemini-web-advisor_gemini-web/*`（或在首次弹窗时选择「始终允许」）
 
 ### 3️⃣ 加载 Chrome 扩展
 
@@ -67,15 +66,20 @@ npm install && npm run build
 - **静默降级**：简单问答与单文件小改直接本地处理；未打开 Gemini 网页时自动跳过，不打断工作流。
 - **隐私红线**：规则禁止将 `.env`、API Key、Token、密码或私钥发往网页版，且所有建议均需在本地核实测试。
 
+> [!TIP]
+> **使用示例**
+> - **自动触发**：帮我给这个项目加个导出功能并整理目录
+> - **手动触发**：让外置大脑帮我检查一下这个方案有没有坑
+
 ## 📂 目录结构
 
 ```text
 GemBridge/
-├── plugin/gemini-web-advisor/   反重力原生插件（manifest / 路由规则 / 提问技能）
+├── plugin/gemini-web-advisor/   反重力原生插件（manifest / rules/AGENTS.md / 提问技能）
 ├── packages/
 │   ├── shared/                  零运行时依赖（类型契约 / 协议解析）
-│   ├── proxy/                   本地 MCP Proxy / Bridge / stdio 自动拉起入口
-│   └── extension/               Chrome MV3 扩展（灵动胶囊 / 控制中心）
+│   ├── proxy/                   本地 MCP Proxy / Bridge / stdio 入口 / scripts 安装脚本
+│   └── extension/               Chrome MV3 扩展（灵动胶囊 / 控制中心 / scripts 打包脚本）
 ├── docs/                        工程文档（架构 / 扩展指南 / 测试与发布）
 ├── start-gemini-mcp.cmd         Windows 日常入口：检查注册后启动 Proxy
 ├── start-gemini-mcp.sh          macOS / Linux 日常入口：检查注册后启动 Proxy
@@ -83,6 +87,8 @@ GemBridge/
 ├── config.example.json          外部 MCP 配置示例
 └── .github/workflows/ci.yml     GitHub Actions CI
 ```
+
+
 
 ## 🤝 参与贡献
 

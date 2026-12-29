@@ -109,4 +109,4 @@ Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面
 
 - `storage.ts` 中的 `syncHostTheme(host)` 根据页面 `dark-theme`/`light-theme` 类名、背景色 RGB 亮度及 `prefers-color-scheme` 兜底，设置 `:host([data-theme="dark"|"light"])`。
 - `sidebar.ts` 与 `tool-card.ts` 均基于 `:host([data-theme="dark"])` 切换深色变量，避免系统主题与 Gemini 网页主题不一致。
-- `ToolCard` 暴露 `dispose()` 停止主题 `MutationObserver`；`content.ts` 扫描时清理 `!card.host.isConnected` 的卡片与 `!el.isConnected` 的折叠记录。
+- `ToolCard` 暴露 `dispose()` 停止主题 `MutationObserver`；`mcp-scanner.ts` 扫描时清理 `!card.host.isConnected` 的卡片与 `!el.isConnected` 的折叠记录。
