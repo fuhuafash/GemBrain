@@ -13,7 +13,7 @@ const DEFAULT_LEGACY_TARGET = path.join(os.homedir(), '.gemini', 'config', 'mcp_
 
 const PLUGIN_TEXT_FILES = [
   'plugin.json',
-  path.join('rules', 'GemBridge.md'),
+  path.join('rules', 'AGENTS.md'),
   path.join('skills', 'gemini-advisor', 'SKILL.md'),
 ];
 
@@ -279,8 +279,8 @@ function installPlugin(targetDir, mode, port) {
     'utf-8',
   );
   fs.copyFileSync(
-    path.join(pluginSourceDir, 'rules', 'GemBridge.md'),
-    path.join(targetDir, 'rules', 'GemBridge.md'),
+    path.join(pluginSourceDir, 'rules', 'AGENTS.md'),
+    path.join(targetDir, 'rules', 'AGENTS.md'),
   );
   fs.copyFileSync(
     path.join(pluginSourceDir, 'skills', 'gemini-advisor', 'SKILL.md'),

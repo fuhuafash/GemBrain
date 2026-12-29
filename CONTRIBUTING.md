@@ -34,5 +34,5 @@ If you add support for another web AI UI (e.g., Google AI Studio), implement the
 
 - Run `npm run build`, `npm run typecheck`, and `npm test` locally.
 - Do not commit local `config.json`, `.bak` files, or machine-specific paths.
-- Keep `plugin/gemini-web-advisor/rules/GemBridge.md` concise (well under Antigravity's 24 KB per-file rule cap).
+- Keep `plugin/gemini-web-advisor/rules/AGENTS.md` concise (well under Antigravity's 24 KB per-file rule cap).
 - Add or update unit/integration tests when changing protocol parsing, proxy routing, or config sync logic.

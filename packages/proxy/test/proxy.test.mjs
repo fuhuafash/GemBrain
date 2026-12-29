@@ -438,7 +438,7 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
 
     assert.ok(fs.existsSync(path.join(targetDir, 'plugin.json')));
     assert.ok(fs.existsSync(path.join(targetDir, 'mcp_config.json')));
-    assert.ok(fs.existsSync(path.join(targetDir, 'rules', 'GemBridge.md')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'rules', 'AGENTS.md')));
     assert.ok(fs.existsSync(path.join(targetDir, 'skills', 'gemini-advisor', 'SKILL.md')));
 
     const mcpConfig = JSON.parse(fs.readFileSync(path.join(targetDir, 'mcp_config.json'), 'utf-8'));
@@ -446,7 +446,7 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
     assert.equal(mcpConfig.mcpServers['gemini-web'].env.GEMINI_MCP_PROXY_URL, 'http://127.0.0.1:3098');
     assert.match(mcpConfig.mcpServers['gemini-web'].args[0], /mcp-stdio\.js$/);
 
-    const rulesBytes = fs.statSync(path.join(targetDir, 'rules', 'GemBridge.md')).size;
+    const rulesBytes = fs.statSync(path.join(targetDir, 'rules', 'AGENTS.md')).size;
     assert.ok(rulesBytes > 200 && rulesBytes < 24000);
 
     // Reinstall updates files in-place without deleting targetDir (avoids Windows EPERM when watched).
@@ -581,7 +581,7 @@ test('start-gemini-mcp.mjs installs plugin with --no-start --yes and passes --ch
     assert.doesNotMatch(installRes.stderr, /DEP0190/);
     assert.ok(fs.existsSync(path.join(targetDir, 'plugin.json')));
     assert.ok(fs.existsSync(path.join(targetDir, 'mcp_config.json')));
-    assert.ok(fs.existsSync(path.join(targetDir, 'rules', 'GemBridge.md')));
+    assert.ok(fs.existsSync(path.join(targetDir, 'rules', 'AGENTS.md')));
     assert.ok(fs.existsSync(path.join(targetDir, 'skills', 'gemini-advisor', 'SKILL.md')));
 
     const checkRes = spawnSync(
