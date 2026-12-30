@@ -3,7 +3,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import type { BridgeJobResult, BridgeStatus } from '@gemini-mcp/shared';
+import {
+  classifyChatMode,
+  classifyWebTool,
+  type BridgeJobResult,
+  type BridgeStatus,
+} from '@gemini-mcp/shared';
 import { createMcpServerFromBackend } from './mcp-bridge-server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -131,7 +136,10 @@ const server = createMcpServerFromBackend({
     }
   },
   ask: async (opts) => {
-    const timeoutMs = opts.timeoutMs ?? 180000;
+    const isLongRunning =
+      (opts.mode ? classifyChatMode(opts.mode) === 'task' : false) ||
+      (opts.webTool ? classifyWebTool(opts.webTool) === 'deep-research' : false);
+    const effectiveTimeoutMs = opts.timeoutMs ?? (isLongRunning ? 300000 : 180000);
     try {
       return await callProxy<BridgeJobResult>('/api/bridge/ask', {
         method: 'POST',
@@ -140,9 +148,12 @@ const server = createMcpServerFromBackend({
           newChat: opts.newChat,
           ...(opts.model ? { model: opts.model } : {}),
           ...(opts.thinkingLevel ? { thinkingLevel: opts.thinkingLevel } : {}),
-          timeoutMs,
+          ...(opts.mode ? { mode: opts.mode } : {}),
+          ...(opts.webTool ? { webTool: opts.webTool } : {}),
+          ...(opts.files && opts.files.length > 0 ? { files: opts.files } : {}),
+          ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
         },
-        timeoutMs: timeoutMs + 15000,
+        timeoutMs: effectiveTimeoutMs + 15000,
       });
     } catch (err) {
       return {

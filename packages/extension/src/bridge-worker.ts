@@ -1,4 +1,6 @@
 import {
+  classifyChatMode,
+  classifyWebTool,
   mergeBridgeModelState,
   type BridgeJob,
   type BridgeJobResult,
@@ -6,11 +8,17 @@ import {
   type ExtensionRequest,
   type ExtensionResponse,
 } from '@gemini-mcp/shared';
-import { sleep } from './dom-utils.js';
-import { MODEL_MENU_BUTTON_SELECTOR, type SiteAdapter } from './gemini-adapter.js';
+import { isVisible, SEND_BUTTON_SELECTORS, sleep } from './dom-utils.js';
+import {
+  MODEL_MENU_BUTTON_SELECTOR,
+  TOOLS_MENU_BUTTON_SELECTOR,
+  type SiteAdapter,
+} from './gemini-adapter.js';
+import { fetchBridgeFiles } from './gemini-file-upload.js';
 import { isContextInvalidatedError } from './storage.js';
 
 const BRIDGE_STABILITY_MS = 1200;
+const BRIDGE_LONG_STABILITY_MS = 2500;
 
 export interface BridgeWorkerOptions {
   tabId: string;
@@ -31,6 +39,7 @@ export class BridgeWorker {
   private loopRunning = false;
   private disposed = false;
   private passiveProbeTimer: number | null = null;
+  private passiveToolsProbeTimer: number | null = null;
   private abortController = new AbortController();
 
   constructor(options: BridgeWorkerOptions) {
@@ -51,27 +60,48 @@ export class BridgeWorker {
         if (this.disposed || !ev.isTrusted || this.bridgeJobActive) return;
         const target = ev.target;
         if (!(target instanceof Element)) return;
-        if (!target.closest(MODEL_MENU_BUTTON_SELECTOR)) return;
-        if (this.passiveProbeTimer !== null) {
-          window.clearTimeout(this.passiveProbeTimer);
+
+        if (target.closest(MODEL_MENU_BUTTON_SELECTOR)) {
+          if (this.passiveProbeTimer !== null) {
+            window.clearTimeout(this.passiveProbeTimer);
+          }
+          this.passiveProbeTimer = window.setTimeout(() => {
+            this.passiveProbeTimer = null;
+            if (this.disposed || this.bridgeJobActive) return;
+            const opts = this.options.adapter.readVisibleModelOptions();
+            const observed = this.options.adapter.getCurrentModelAndThinking(
+              opts.length > 0 ? opts : this.modelState.availableModels,
+              this.modelState.availableThinkingLevels,
+            );
+            const visibleLevel = this.options.adapter.readVisibleThinkingLevel();
+            this.modelState = mergeBridgeModelState(this.modelState, {
+              ...(observed.model ? { currentModel: observed.model } : {}),
+              ...(opts.length > 0 ? { availableModels: opts } : {}),
+              ...(visibleLevel || observed.thinkingLevel
+                ? { currentThinkingLevel: visibleLevel || observed.thinkingLevel }
+                : {}),
+            });
+          }, 350);
+          return;
         }
-        this.passiveProbeTimer = window.setTimeout(() => {
-          this.passiveProbeTimer = null;
-          if (this.disposed || this.bridgeJobActive) return;
-          const opts = this.options.adapter.readVisibleModelOptions();
-          const observed = this.options.adapter.getCurrentModelAndThinking(
-            opts.length > 0 ? opts : this.modelState.availableModels,
-            this.modelState.availableThinkingLevels,
-          );
-          const visibleLevel = this.options.adapter.readVisibleThinkingLevel();
-          this.modelState = mergeBridgeModelState(this.modelState, {
-            ...(observed.model ? { currentModel: observed.model } : {}),
-            ...(opts.length > 0 ? { availableModels: opts } : {}),
-            ...(visibleLevel || observed.thinkingLevel
-              ? { currentThinkingLevel: visibleLevel || observed.thinkingLevel }
-              : {}),
-          });
-        }, 350);
+
+        if (target.closest(TOOLS_MENU_BUTTON_SELECTOR)) {
+          if (this.passiveToolsProbeTimer !== null) {
+            window.clearTimeout(this.passiveToolsProbeTimer);
+          }
+          this.passiveToolsProbeTimer = window.setTimeout(() => {
+            this.passiveToolsProbeTimer = null;
+            if (this.disposed || this.bridgeJobActive) return;
+            const webTools = this.options.adapter.readVisibleWebToolOptions();
+            const activeWebTool = this.options.adapter.getActiveWebTool(
+              webTools.length > 0 ? webTools : this.modelState.availableWebTools,
+            );
+            this.modelState = mergeBridgeModelState(this.modelState, {
+              ...(webTools.length > 0 ? { availableWebTools: webTools } : {}),
+              activeWebTool: activeWebTool ?? '',
+            });
+          }, 350);
+        }
       },
       { capture: true, signal: this.abortController.signal },
     );
@@ -87,16 +117,27 @@ export class BridgeWorker {
       window.clearTimeout(this.passiveProbeTimer);
       this.passiveProbeTimer = null;
     }
+    if (this.passiveToolsProbeTimer !== null) {
+      window.clearTimeout(this.passiveToolsProbeTimer);
+      this.passiveToolsProbeTimer = null;
+    }
   }
 
-  private observeCurrentModelAndThinking(): string | undefined {
+  private observeCurrentState(): string | undefined {
     const observed = this.options.adapter.getCurrentModelAndThinking(
       this.modelState.availableModels,
       this.modelState.availableThinkingLevels,
     );
+    const modeInfo = this.options.adapter.listModes();
+    const activeWebTool = this.options.adapter.getActiveWebTool(
+      this.modelState.availableWebTools,
+    );
     this.modelState = mergeBridgeModelState(this.modelState, {
       ...(observed.model ? { currentModel: observed.model } : {}),
       ...(observed.thinkingLevel ? { currentThinkingLevel: observed.thinkingLevel } : {}),
+      ...(modeInfo.currentMode ? { currentMode: modeInfo.currentMode } : {}),
+      ...(modeInfo.availableModes.length > 0 ? { availableModes: modeInfo.availableModes } : {}),
+      activeWebTool: activeWebTool ?? '',
     });
     return this.modelState.currentModel;
   }
@@ -113,6 +154,7 @@ export class BridgeWorker {
     beforeLastText: string,
     timeoutMs: number,
     jobId: string,
+    stabilityMs = BRIDGE_STABILITY_MS,
   ): Promise<string> {
     const deadline = Date.now() + timeoutMs;
     let targetEl: HTMLElement | null = null;
@@ -169,7 +211,7 @@ export class BridgeWorker {
         continue;
       }
 
-      if (Date.now() - stableSince >= BRIDGE_STABILITY_MS) {
+      if (Date.now() - stableSince >= stabilityMs) {
         return currentText;
       }
     }
@@ -211,6 +253,9 @@ export class BridgeWorker {
 
       if (job.type === 'list_models') {
         const listed = await this.options.adapter.listModels();
+        await sleep(200);
+        const modeInfo = this.options.adapter.listModes();
+        const toolsInfo = await this.options.adapter.listWebTools();
         const probedMenu = listed.availableModels.length > 0;
         this.modelState = mergeBridgeModelState(this.modelState, {
           ...(listed.currentModel ? { currentModel: listed.currentModel } : {}),
@@ -221,6 +266,14 @@ export class BridgeWorker {
                 availableThinkingLevels: listed.availableThinkingLevels ?? [],
               }
             : {}),
+          ...(modeInfo.currentMode ? { currentMode: modeInfo.currentMode } : {}),
+          ...(modeInfo.availableModes.length > 0
+            ? { availableModes: modeInfo.availableModes }
+            : {}),
+          activeWebTool: toolsInfo.activeWebTool ?? '',
+          ...(toolsInfo.availableWebTools.length > 0
+            ? { availableWebTools: toolsInfo.availableWebTools }
+            : {}),
         });
         return {
           ok: true,
@@ -228,6 +281,14 @@ export class BridgeWorker {
           availableModels: this.modelState.availableModels ?? listed.availableModels,
           currentThinkingLevel: this.modelState.currentThinkingLevel ?? '',
           availableThinkingLevels: this.modelState.availableThinkingLevels ?? [],
+          ...(this.modelState.currentMode ? { currentMode: this.modelState.currentMode } : {}),
+          ...(this.modelState.availableModes !== undefined
+            ? { availableModes: this.modelState.availableModes }
+            : {}),
+          activeWebTool: this.modelState.activeWebTool ?? '',
+          ...(this.modelState.availableWebTools !== undefined
+            ? { availableWebTools: this.modelState.availableWebTools }
+            : {}),
           durationMs: Date.now() - startedAt,
         };
       }
@@ -247,14 +308,47 @@ export class BridgeWorker {
           };
         }
         await sleep(300);
-      } else if (this.options.adapter.getDraftText().length > 0) {
+      } else if (
+        this.options.adapter.getDraftText().length > 0 ||
+        this.options.adapter.hasPendingAttachments()
+      ) {
         return {
           ok: false,
-          error: '输入框有未发送内容，已跳过自动填入',
+          error: '输入框有未发送内容或附件，已跳过自动填入',
           durationMs: Date.now() - startedAt,
         };
       }
 
+      // 1. Switch Chat / Task mode before model/tools because mode switch can alter the composer toolbar.
+      let modeWarning: string | undefined;
+      if (job.mode?.trim()) {
+        await this.reportProgress(job.id, '正在切换模式…');
+        const modeRes = await this.options.adapter.selectMode(job.mode);
+        if (modeRes.switched) {
+          this.modelState = mergeBridgeModelState(this.modelState, {
+            ...(modeRes.currentMode ? { currentMode: modeRes.currentMode } : {}),
+            ...(modeRes.availableModes && modeRes.availableModes.length > 0
+              ? { availableModes: modeRes.availableModes }
+              : {}),
+            currentThinkingLevel: '',
+          });
+          if (this.modelState.availableThinkingLevels !== undefined) {
+            const { availableThinkingLevels: _drop, ...rest } = this.modelState;
+            this.modelState = rest;
+          }
+          await sleep(220);
+        } else {
+          this.modelState = mergeBridgeModelState(this.modelState, {
+            ...(modeRes.currentMode ? { currentMode: modeRes.currentMode } : {}),
+            ...(modeRes.availableModes && modeRes.availableModes.length > 0
+              ? { availableModes: modeRes.availableModes }
+              : {}),
+          });
+        }
+        modeWarning = modeRes.warning;
+      }
+
+      // 2. Switch model.
       let modelWarning: string | undefined;
       if (job.model?.trim()) {
         await this.reportProgress(job.id, '正在切换模型…');
@@ -289,6 +383,7 @@ export class BridgeWorker {
         }
       }
 
+      // 3. Adjust thinking level.
       let thinkingWarning: string | undefined;
       if (job.thinkingLevel?.trim()) {
         await this.reportProgress(job.id, '正在调整思考等级…');
@@ -314,6 +409,63 @@ export class BridgeWorker {
         thinkingWarning = thinkingRes.warning;
       }
 
+      // 4. Activate or clear + menu web tool.
+      let webToolWarning: string | undefined;
+      if (job.webTool?.trim()) {
+        await this.reportProgress(job.id, '正在切换网页工具…');
+        const toolRes = await this.options.adapter.selectWebTool(
+          job.webTool,
+          this.modelState.availableWebTools,
+        );
+        this.modelState = mergeBridgeModelState(this.modelState, {
+          ...(toolRes.activeWebTool !== undefined ? { activeWebTool: toolRes.activeWebTool } : {}),
+          ...(toolRes.availableWebTools && toolRes.availableWebTools.length > 0
+            ? { availableWebTools: toolRes.availableWebTools }
+            : {}),
+        });
+        if (toolRes.switched) {
+          await sleep(160);
+        }
+        webToolWarning = toolRes.warning;
+      }
+
+      // 5. Fetch & upload local file attachments before filling prompt text.
+      let uploadedFiles: string[] | undefined;
+      if (Array.isArray(job.files) && job.files.length > 0) {
+        const fetched = await fetchBridgeFiles(
+          job.id,
+          job.files,
+          this.options.requestProxy,
+          async (index, total) => {
+            await this.reportProgress(job.id, `正在拉取附件 (${index}/${total})…`);
+          },
+        );
+        if (!fetched.ok) {
+          return {
+            ok: false,
+            error: fetched.error,
+            durationMs: Date.now() - startedAt,
+          };
+        }
+        await this.reportProgress(
+          job.id,
+          `正在上传附件 (${fetched.files.length} 个)…`,
+        );
+        const uploadRes = await this.options.adapter.uploadFiles(
+          fetched.files,
+          Math.max(15000, Math.min(job.timeoutMs - 10000, 45000)),
+        );
+        if (!uploadRes.ok) {
+          return {
+            ok: false,
+            error: uploadRes.error || '附件上传失败',
+            durationMs: Date.now() - startedAt,
+          };
+        }
+        uploadedFiles = uploadRes.uploadedFiles;
+        await sleep(200);
+      }
+
       const beforeResponses = this.options.adapter.getResponses();
       const beforeCount = beforeResponses.length;
       const beforeLastEl = beforeCount > 0 ? beforeResponses[beforeCount - 1] : null;
@@ -331,6 +483,28 @@ export class BridgeWorker {
       }
 
       await sleep(180);
+      if (uploadedFiles && uploadedFiles.length > 0) {
+        const sendReadyDeadline = Date.now() + 8000;
+        while (Date.now() < sendReadyDeadline) {
+          let ready = false;
+          for (const sel of SEND_BUTTON_SELECTORS) {
+            for (const node of document.querySelectorAll(sel)) {
+              if (
+                node instanceof HTMLButtonElement &&
+                isVisible(node) &&
+                !node.disabled &&
+                node.getAttribute('aria-disabled') !== 'true'
+              ) {
+                ready = true;
+                break;
+              }
+            }
+            if (ready) break;
+          }
+          if (ready) break;
+          await sleep(150);
+        }
+      }
       const sent = this.options.adapter.submit();
       if (!sent) {
         return {
@@ -341,12 +515,24 @@ export class BridgeWorker {
       }
       askSubmitted = true;
 
+      const isLongRunning =
+        (job.mode ? classifyChatMode(job.mode) === 'task' : false) ||
+        (this.modelState.currentMode
+          ? classifyChatMode(this.modelState.currentMode) === 'task'
+          : false) ||
+        (job.webTool ? classifyWebTool(job.webTool) === 'deep-research' : false) ||
+        (this.modelState.activeWebTool
+          ? classifyWebTool(this.modelState.activeWebTool) === 'deep-research'
+          : false);
+
+      const remainingTimeout = Math.max(10000, job.timeoutMs - (Date.now() - startedAt) - 2000);
       const reply = await this.waitForGeminiReply(
         beforeCount,
         beforeLastEl,
         beforeLastText,
-        Math.max(10000, job.timeoutMs - 5000),
+        remainingTimeout,
         job.id,
+        isLongRunning ? BRIDGE_LONG_STABILITY_MS : BRIDGE_STABILITY_MS,
       );
 
       // Always protect bridge-triggered responses from duplicate auto-execution.
@@ -355,7 +541,7 @@ export class BridgeWorker {
         this.options.onProtectResponse(finalResponses[finalResponses.length - 1]);
       }
 
-      const finalCurrentModel = this.observeCurrentModelAndThinking();
+      const finalCurrentModel = this.observeCurrentState();
       return {
         ok: true,
         reply,
@@ -369,6 +555,17 @@ export class BridgeWorker {
           ? { availableThinkingLevels: this.modelState.availableThinkingLevels }
           : {}),
         ...(thinkingWarning ? { thinkingWarning } : {}),
+        ...(this.modelState.currentMode ? { currentMode: this.modelState.currentMode } : {}),
+        ...(this.modelState.availableModes !== undefined
+          ? { availableModes: this.modelState.availableModes }
+          : {}),
+        ...(modeWarning ? { modeWarning } : {}),
+        activeWebTool: this.modelState.activeWebTool ?? '',
+        ...(this.modelState.availableWebTools !== undefined
+          ? { availableWebTools: this.modelState.availableWebTools }
+          : {}),
+        ...(webToolWarning ? { webToolWarning } : {}),
+        ...(uploadedFiles && uploadedFiles.length > 0 ? { uploadedFiles } : {}),
         durationMs: Date.now() - startedAt,
       };
     } catch (err) {
@@ -397,14 +594,17 @@ export class BridgeWorker {
 
     while (!this.disposed && this.options.isContextValid()) {
       try {
-        const currentModel = this.observeCurrentModelAndThinking();
+        const currentModel = this.observeCurrentState();
+        const hasDraft =
+          this.options.adapter.getDraftText().length > 0 ||
+          this.options.adapter.hasPendingAttachments();
         const res = await this.options.requestProxy<{ job: BridgeJob | null }>({
           type: 'BRIDGE_POLL',
           tabId: this.options.tabId,
           url: window.location.href,
           title: document.title,
           streaming: this.options.adapter.isStreaming(),
-          hasDraft: this.options.adapter.getDraftText().length > 0,
+          hasDraft,
           ...(currentModel ? { currentModel } : {}),
           ...(this.modelState.availableModels !== undefined
             ? { availableModels: this.modelState.availableModels }
@@ -414,6 +614,16 @@ export class BridgeWorker {
             : {}),
           ...(this.modelState.availableThinkingLevels !== undefined
             ? { availableThinkingLevels: this.modelState.availableThinkingLevels }
+            : {}),
+          ...(this.modelState.currentMode !== undefined
+            ? { currentMode: this.modelState.currentMode }
+            : {}),
+          ...(this.modelState.availableModes !== undefined
+            ? { availableModes: this.modelState.availableModes }
+            : {}),
+          activeWebTool: this.modelState.activeWebTool ?? '',
+          ...(this.modelState.availableWebTools !== undefined
+            ? { availableWebTools: this.modelState.availableWebTools }
             : {}),
           timeoutMs: 20000,
         });

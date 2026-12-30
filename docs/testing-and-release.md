@@ -16,13 +16,15 @@ npm test
 
 - `npm run build`：依次编译 `@gemini-mcp/shared`、`@gemini-mcp/proxy` 并用 esbuild 打包 `@gemini-mcp/extension`（同时生成 16/48/128 PNG 图标）。
 - `npm run typecheck`：以 `strict: true` 对三个包执行 `tsc --noEmit`。
-- `npm test`：运行以下全部离线测试（共 47 项）：
-  - `packages/shared/test/protocol.test.mjs`（18 项）：`mcp-call` 单条/批量解析、通用 JSON 回退、流式半截 JSON 容错、工具消歧、提示词构建、长输出头尾截断与内嵌围栏转义、`resolveThinkingLevelSelection` 思考等级匹配/就近降级/最高档策略、`splitModelAndThinkingLabel` 后缀拆分、泛型 `syncOptionSelection` 与 `mergeBridgeModelState` 统一状态合并语义。
-  - `packages/proxy/test/proxy.test.mjs`（14 项）：
+- `npm test`：运行以下全部离线测试（共 58 项）：
+  - `packages/shared/test/protocol.test.mjs`（22 项）：`mcp-call` 单条/批量解析、通用 JSON 回退、流式半截 JSON 容错、工具消歧、提示词构建、长输出头尾截断与内嵌围栏转义、`resolveThinkingLevelSelection` 思考等级匹配/就近降级/最高档策略、`splitModelAndThinkingLabel` 后缀拆分、泛型 `syncOptionSelection`、`resolveModeSelection` 对话/任务模式解析、`resolveWebToolSelection` / `isUploadMenuActionLabel` `+` 菜单工具匹配与过滤、`guessMimeType` 常见扩展名推断，以及 `mergeBridgeModelState` 统一状态合并语义。
+  - `packages/proxy/test/proxy.test.mjs`（16 项）：
     - `stdio` 与 `streamable-http` 多服务聚合、Bearer 鉴权、工具调用与 `/api/reload`
-    - 反重力 MCP Client → `/mcp` → `BridgeManager` → 模拟扩展长轮询端到端链路（含模型与思考等级同步及降级提示）
+    - 反重力 MCP Client → `/mcp` → `BridgeManager` → 模拟扩展长轮询端到端链路（含 MCP `instructions` 契约、模型与思考等级同步及降级提示）
+    - `BridgeManager` + `/mcp` 模式切换、网页工具与分片附件传输端到端链路（含 Bearer 鉴权、分片组装及任务完成后 404 自动清理）
+    - `BridgeManager.enqueueAsk` 附件校验（文件不存在、目录路径、数量/单文件/总大小上限拦截）
     - `loadMergedConfig` 自动同步反重力配置、`serverUrl` 兼容与自递归过滤
-    - `setup-antigravity.mjs` 原生插件安装/卸载与 `rules/AGENTS.md` 体积检查
+    - `setup-antigravity.mjs` 原生插件安装/卸载、`rules/AGENTS.md` 瘦身守卫、`SKILL.md` frontmatter/步骤结构及 `plugin.json` 元数据检查
     - `setup-antigravity.mjs --check` 识别未安装、版本过期与更新后的最新状态
     - `start-gemini-mcp.mjs` 参数校验、只读 `--check` 与 `--no-start --yes` 安装流程
     - `start-gemini-mcp.mjs` 跨平台默认浏览器拉起命令构建、`--no-open` / `GEMBRIDGE_NO_OPEN`、已在线跳过与 Proxy 就绪等待逻辑
@@ -30,10 +32,11 @@ npm test
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起
     - `BridgeManager` 在 `recordTab()` 与 `completeJob()` 下保持 `availableModels`/`availableThinkingLevels` 选中态同步、切模型清理旧思考缓存及空数组防误清
-  - `packages/extension/test/`（15 项）：
+  - `packages/extension/test/`（20 项）：
     - `response-markdown.test.mjs`（8 项）：2026 版 `ice-code-block` 折叠/展开态过滤、`[data-testid="code-block"]` 语言围栏提取与头栏不外泄、无思考区普通表格回复兼容、旧版 `<code-block>`/`<model-thoughts>` 兼容、`mcp-call` 外层包装容器识别、内嵌 `` ``` `` 围栏升级与语言别名映射。
-    - `gemini-model-menu.test.mjs`（2 项）：模型/思考等级菜单项与子菜单触发器纯 DOM 解析、`SEND_BUTTON_SELECTOR` 新旧发送按钮匹配。
+    - `gemini-model-menu.test.mjs`（3 项）：模型/思考等级菜单项与子菜单触发器纯 DOM 解析、`filterThinkingOptionElements` 过滤 `+` 菜单项并锁定单面板、`SEND_BUTTON_SELECTOR` 新旧发送按钮匹配。
     - `mcp-scanner.test.mjs`（5 项）：`protectResponse()` 桥接回复防误执行与不折叠保留 `mcp-call` 原文、`isBridgeJobActive()` 护栏与防合成点击污染、SPA 路由水合防重放与真实用户提交自动执行、`dispose()` 监听器/Observer/定时器幂等回收。
+    - `gemini-mode-tool-upload.test.mjs`（4 项）：`GeminiModeSwitcher` 对话/任务按钮组探测与隔离、`GeminiToolsMenu` 上传项过滤/开关标记/工具胶囊与文件胶囊区分、新版 `menuitemcheckbox` 规范工具分类与别名匹配、`GeminiFileUploader` 分片二进制重建与预览/进度条/错误检测。
 
 ### 离线测试原则
 
@@ -70,8 +73,10 @@ rm -rf "$tmp"
 4. 从反重力调用 `gemini_web_status({ refreshModels: true })`，确认返回 `currentModel`、`availableModels`、`currentThinkingLevel` 与 `availableThinkingLevels`，且双层菜单自动收起不遮挡输入框。
 5. 调用 `gemini_web_ask` 验证思考强度同步：对齐档位（示例：`thinkingLevel: "high"` 对应页面 `高`）无告警且面板徽标与当前选中态一致（如 `Neon (高)`，以当前账号实际模型名为准）；不支持的更高档位（示例：`xhigh`）自动降级到最接近的可用档并附 `[GemBridge] 思考等级提示`；传 `max` 或在 Orchestrator 模式下自动选最高可用档且无降级告警；无思考等级选项的模型跳过不报错。
 6. 使用 Thinking 模型时确认返回结果不含 `<model-thoughts>` 思考过程，且 Markdown 表格与代码块完整。
-7. 在输入框输入草稿后触发 `gemini_web_ask(newChat: false)`，确认草稿未被覆盖并返回友好错误。
+7. 在输入框输入草稿（或挂载未发送附件）后触发 `gemini_web_ask(newChat: false)`，确认草稿与附件均未被覆盖并返回友好错误。
 8. 在左侧栏切换到包含 `mcp-call` 的历史对话，确认不会自动重放工具调用。
+9. 调用 `gemini_web_ask` 验证对话/任务模式与 `+` 菜单网页工具：`mode: "task"` / `mode: "chat"` 正确切换且控制中心显示对应徽标；`webTool: "canvas"` / `"google-search"` / `"deep-research"` 正确选中并生成胶囊，`webTool: "none"` 可清除激活态。
+10. 调用 `gemini_web_ask` 携带 `files`（例如 1 张 PNG 截图 + 1 个代码/PDF 文件），确认无系统文件选择框弹出、附件预览与上传进度条完成后自动提交，且回复准确反映附件内容。
 
 ## 4. 提交与开源发布检查表
 

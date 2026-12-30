@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type {
   BridgeJobResult,
   BridgeModelOption,
+  BridgeWebToolOption,
   HealthResponse,
   ReconnectResponse,
   ReloadResponse,
@@ -26,11 +27,12 @@ function readBuildVersion(): string {
   } catch {
     // Fall back to default version when version.json is unavailable.
   }
-  return '0.1.0';
+  return '0.1.1';
 }
 
 const VERSION = readBuildVersion();
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_CHUNK_BYTES = 4 * 1024 * 1024;
 const SSE_HEARTBEAT_MS = 25000;
 
 export interface ProxyServerOptions {
@@ -115,6 +117,27 @@ function sanitizeModelOptions(raw: unknown): BridgeModelOption[] | undefined {
         : {}),
       ...(typeof obj.selected === 'boolean' ? { selected: obj.selected } : {}),
       ...(typeof obj.disabled === 'boolean' ? { disabled: obj.disabled } : {}),
+    });
+  }
+  return out;
+}
+
+function sanitizeWebToolOptions(raw: unknown): BridgeWebToolOption[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: BridgeWebToolOption[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.name !== 'string' || !obj.name.trim()) continue;
+    out.push({
+      ...(typeof obj.id === 'string' && obj.id.trim() ? { id: obj.id.trim() } : {}),
+      name: obj.name.trim(),
+      ...(typeof obj.description === 'string' && obj.description.trim()
+        ? { description: obj.description.trim() }
+        : {}),
+      ...(typeof obj.selected === 'boolean' ? { selected: obj.selected } : {}),
+      ...(typeof obj.disabled === 'boolean' ? { disabled: obj.disabled } : {}),
+      ...(obj.kind === 'tool' || obj.kind === 'toggle' ? { kind: obj.kind } : {}),
     });
   }
   return out;
@@ -299,6 +322,10 @@ export function createProxyServer(
             availableModels?: unknown;
             currentThinkingLevel?: string;
             availableThinkingLevels?: unknown;
+            currentMode?: string;
+            availableModes?: unknown;
+            activeWebTool?: string;
+            availableWebTools?: unknown;
             timeoutMs?: number;
           }>(req);
           const tabId = typeof body.tabId === 'string' && body.tabId.trim() ? body.tabId.trim() : 'default';
@@ -312,6 +339,14 @@ export function createProxyServer(
             typeof body.currentThinkingLevel === 'string'
               ? body.currentThinkingLevel.trim()
               : undefined;
+          const availableModes = sanitizeModelOptions(body.availableModes);
+          const currentMode =
+            typeof body.currentMode === 'string' && body.currentMode.trim()
+              ? body.currentMode.trim()
+              : undefined;
+          const availableWebTools = sanitizeWebToolOptions(body.availableWebTools);
+          const activeWebTool =
+            typeof body.activeWebTool === 'string' ? body.activeWebTool.trim() : undefined;
           const ac = new AbortController();
           const onClose = () => {
             if (!res.writableEnded) {
@@ -331,6 +366,10 @@ export function createProxyServer(
                 ...(availableModels !== undefined ? { availableModels } : {}),
                 ...(currentThinkingLevel !== undefined ? { currentThinkingLevel } : {}),
                 ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
+                ...(currentMode ? { currentMode } : {}),
+                ...(availableModes !== undefined ? { availableModes } : {}),
+                ...(activeWebTool !== undefined ? { activeWebTool } : {}),
+                ...(availableWebTools !== undefined ? { availableWebTools } : {}),
               },
               typeof body.timeoutMs === 'number' ? body.timeoutMs : 20000,
               ac.signal,
@@ -340,6 +379,51 @@ export function createProxyServer(
             }
           } finally {
             res.off('close', onClose);
+          }
+          return;
+        }
+
+        const fileMatch = /^\/api\/bridge\/jobs\/([^/]+)\/files\/([^/]+)$/.exec(pathname);
+        if (req.method === 'GET' && fileMatch) {
+          const jobId = decodeURIComponent(fileMatch[1]);
+          const fileId = decodeURIComponent(fileMatch[2]);
+          const staged = bridge.getStagedFile(jobId, fileId);
+          if (!staged) {
+            sendJson(res, 404, { ok: false, error: 'Staged job file not found or expired.' });
+            return;
+          }
+          const rawOffset = Number(url.searchParams.get('offset') ?? '0');
+          const rawLength = Number(url.searchParams.get('length') ?? String(MAX_FILE_CHUNK_BYTES));
+          const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+          const length =
+            Number.isFinite(rawLength) && rawLength > 0
+              ? Math.min(Math.floor(rawLength), MAX_FILE_CHUNK_BYTES)
+              : MAX_FILE_CHUNK_BYTES;
+
+          const fh = await fs.promises.open(staged.localPath, 'r');
+          try {
+            const stat = await fh.stat();
+            const fileSize = stat.size;
+            const toRead = offset >= fileSize ? 0 : Math.min(length, fileSize - offset);
+            const buf = Buffer.alloc(toRead);
+            let bytesRead = 0;
+            if (toRead > 0) {
+              const readRes = await fh.read(buf, 0, toRead, offset);
+              bytesRead = readRes.bytesRead;
+            }
+            const slice = bytesRead === toRead ? buf : buf.subarray(0, bytesRead);
+            const eof = offset + bytesRead >= fileSize;
+            res.writeHead(200, {
+              'Content-Type': 'application/octet-stream',
+              'Content-Length': String(slice.length),
+              'Cache-Control': 'no-store',
+              'X-File-Size': String(fileSize),
+              'X-File-Offset': String(offset),
+              'X-File-EOF': eof ? '1' : '0',
+            });
+            res.end(slice);
+          } finally {
+            await fh.close();
           }
           return;
         }
@@ -368,13 +452,22 @@ export function createProxyServer(
             newChat?: boolean;
             model?: string;
             thinkingLevel?: string;
+            mode?: string;
+            webTool?: string;
+            files?: unknown;
             timeoutMs?: number;
           }>(req);
+          const files = Array.isArray(body.files)
+            ? body.files.filter((item): item is string => typeof item === 'string')
+            : undefined;
           const result = await bridge.enqueueAsk({
             prompt: typeof body.prompt === 'string' ? body.prompt : '',
             newChat: Boolean(body.newChat),
             model: typeof body.model === 'string' ? body.model : undefined,
             thinkingLevel: typeof body.thinkingLevel === 'string' ? body.thinkingLevel : undefined,
+            mode: typeof body.mode === 'string' ? body.mode : undefined,
+            webTool: typeof body.webTool === 'string' ? body.webTool : undefined,
+            ...(files && files.length > 0 ? { files } : {}),
             timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
           });
           sendJson(res, 200, result);

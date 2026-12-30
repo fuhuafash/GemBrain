@@ -1,4 +1,8 @@
 import {
+  classifyThinkingOptionRank,
+  classifyWebTool,
+  isMoreToolsExpanderLabel,
+  isUploadMenuActionLabel,
   resolveThinkingLevelSelection,
   splitModelAndThinkingLabel,
   type BridgeModelOption,
@@ -263,15 +267,14 @@ export function parseThinkingTriggerCurrentValue(triggerEl: HTMLElement): string
   return undefined;
 }
 
-function getVisibleThinkingOptionElements(
+export function filterThinkingOptionElements(
+  rawCandidates: HTMLElement[],
   primaryMenuRoot: HTMLElement | null,
   modelEls: HTMLElement[],
   triggerEl: HTMLElement | null,
 ): HTMLElement[] {
   const excluded = triggerEl ? [...modelEls, triggerEl] : [...modelEls];
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLElement>(THINKING_OPTION_SELECTOR),
-  ).filter((el) => {
+  const candidates = rawCandidates.filter((el) => {
     if (!isVisible(el)) return false;
     if (overlapsAny(el, excluded)) return false;
     const isExplicitThinkingOption = /thinking-option/i.test(
@@ -283,13 +286,59 @@ function getVisibleThinkingOptionElements(
         return false;
       }
     }
+    const segs = extractCleanSegments(el).filter((s) => !PROMO_BADGE_TOKENS.has(s.toLowerCase()));
+    const first = segs[0] ?? '';
+    if (
+      first &&
+      (isUploadMenuActionLabel(first) ||
+        isMoreToolsExpanderLabel(first) ||
+        classifyWebTool(first) !== null)
+    ) {
+      return false;
+    }
     return true;
   });
 
   // Keep leaf items only so wrapper elements don't duplicate option entries.
-  return candidates.filter(
+  const leaf = candidates.filter(
     (el) => !candidates.some((other) => other !== el && el.contains(other)),
   );
+  if (leaf.length <= 1) return leaf;
+
+  // Scope to a single menu panel so another open overlay (e.g. + tools menu) never mixes in.
+  const byPanel = new Map<Element | null, HTMLElement[]>();
+  for (const el of leaf) {
+    const panel = el.closest(MENU_PANEL_SELECTOR);
+    const list = byPanel.get(panel) ?? [];
+    list.push(el);
+    byPanel.set(panel, list);
+  }
+  if (byPanel.size <= 1) return leaf;
+
+  let bestGroup = leaf;
+  let bestScore = -1;
+  for (const group of byPanel.values()) {
+    let score = 0;
+    for (const el of group) {
+      const opt = parseThinkingOption(el);
+      if (classifyThinkingOptionRank(opt) !== null) score += 3;
+      if (el.getAttribute('role') === 'menuitemradio') score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestGroup = group;
+    }
+  }
+  return bestGroup;
+}
+
+function getVisibleThinkingOptionElements(
+  primaryMenuRoot: HTMLElement | null,
+  modelEls: HTMLElement[],
+  triggerEl: HTMLElement | null,
+): HTMLElement[] {
+  const raw = Array.from(document.querySelectorAll<HTMLElement>(THINKING_OPTION_SELECTOR));
+  return filterThinkingOptionElements(raw, primaryMenuRoot, modelEls, triggerEl);
 }
 
 export function parseThinkingOption(el: HTMLElement): BridgeThinkingOption {
@@ -517,21 +566,29 @@ export class GeminiModelMenu {
       const modelEls = getVisibleModelOptionElements();
       if (modelEls.length > 0) return true;
       const thinkingEls = getVisibleThinkingOptionElements(null, modelEls, null);
-      return thinkingEls.length > 0;
+      if (thinkingEls.length > 0) return true;
+      const panels = document.querySelectorAll<HTMLElement>(MENU_PANEL_SELECTOR);
+      for (const panel of panels) {
+        if (isVisible(panel) && !panel.closest('#gemini-mcp-root')) return true;
+      }
+      return false;
     };
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.dispatchEvent(new KeyboardEvent('keydown', escInit));
       }
       document.dispatchEvent(new KeyboardEvent('keydown', escInit));
-      await sleep(100);
-      if (!isAnyMenuOpen()) return;
+      await sleep(120);
+      if (!isAnyMenuOpen()) {
+        await sleep(120);
+        return;
+      }
     }
 
-    if (getVisibleModelOptionElements().length > 0 && btn && isVisible(btn)) {
+    if (isAnyMenuOpen() && btn && isVisible(btn)) {
       btn.click();
-      await sleep(100);
+      await sleep(160);
     }
   }
 

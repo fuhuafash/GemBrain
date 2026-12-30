@@ -9,8 +9,16 @@ import {
   formatToolResult,
   formatBatchToolResults,
   classifyThinkingOptionRank,
+  classifyChatMode,
+  classifyWebTool,
+  guessMimeType,
+  isClearWebToolTarget,
+  isMoreToolsExpanderLabel,
+  isUploadMenuActionLabel,
   mergeBridgeModelState,
+  resolveModeSelection,
   resolveThinkingLevelSelection,
+  resolveWebToolSelection,
   splitModelAndThinkingLabel,
   syncModelOptionSelection,
   syncOptionSelection,
@@ -487,4 +495,115 @@ test('syncOptionSelection matches by id and name while preserving untouched fiel
   assert.equal(byId[1].description, 'Second');
   assert.equal(byId[1].disabled, true);
   assert.equal(options[0].selected, true);
+});
+
+test('resolveModeSelection resolves chat/task modes across EN/ZH aliases and skips disabled items', () => {
+  const modes = [
+    { id: 'mode-chat', name: '对话', selected: true, disabled: false },
+    { id: 'mode-task', name: '任务', selected: false, disabled: false },
+  ];
+
+  assert.equal(classifyChatMode('对话'), 'chat');
+  assert.equal(classifyChatMode('Task'), 'task');
+  assert.equal(resolveModeSelection('task', modes).matched?.name, '任务');
+  assert.equal(resolveModeSelection('chat', modes).matched?.name, '对话');
+  assert.equal(resolveModeSelection('mode-task', modes).matched?.name, '任务');
+  assert.equal(resolveModeSelection('任务模式', modes).matched?.name, '任务');
+  assert.equal(resolveModeSelection('nonexistent', modes).matched, null);
+
+  const lockedTask = [
+    { name: '对话', selected: true, disabled: false },
+    { name: '任务', selected: false, disabled: true },
+  ];
+  assert.equal(resolveModeSelection('task', lockedTask).matched, null);
+});
+
+test('resolveWebToolSelection matches + menu web tools, filters upload actions, and protects toggles', () => {
+  assert.equal(isUploadMenuActionLabel('上传文件'), true);
+  assert.equal(isUploadMenuActionLabel('从云端硬盘添加'), true);
+  assert.equal(isUploadMenuActionLabel('更多上传选项'), true);
+  assert.equal(isUploadMenuActionLabel('Upload files'), true);
+  assert.equal(isUploadMenuActionLabel('Deep Research'), false);
+  assert.equal(isMoreToolsExpanderLabel('更多工具'), true);
+  assert.equal(isMoreToolsExpanderLabel('More tools'), true);
+  assert.equal(isMoreToolsExpanderLabel('Deep Research'), false);
+  assert.equal(isClearWebToolTarget('none'), true);
+  assert.equal(isClearWebToolTarget('关闭'), true);
+  assert.equal(isClearWebToolTarget('canvas'), false);
+
+  const tools = [
+    { id: 't-search', name: '在 Google 上搜索', kind: 'tool', selected: false, disabled: false },
+    { id: 't-img', name: '生成图片', kind: 'tool', selected: false, disabled: false },
+    { id: 't-vid', name: '创作视频', kind: 'tool', selected: false, disabled: false },
+    { id: 't-music', name: '创作音乐', kind: 'tool', selected: false, disabled: false },
+    { id: 't-canvas', name: 'Canvas', kind: 'tool', selected: false, disabled: false },
+    { id: 't-dr', name: 'Deep Research', kind: 'tool', selected: false, disabled: false },
+    { id: 't-learn', name: '学习辅导', kind: 'tool', selected: false, disabled: false },
+    {
+      id: 't-labs',
+      name: '个性化智能服务',
+      description: 'Labs',
+      kind: 'toggle',
+      selected: true,
+      disabled: false,
+    },
+  ];
+
+  assert.equal(classifyWebTool('在 Google 上搜索'), 'google-search');
+  assert.equal(resolveWebToolSelection('google-search', tools).matched?.name, '在 Google 上搜索');
+  assert.equal(resolveWebToolSelection('deep-research', tools).matched?.name, 'Deep Research');
+  assert.equal(resolveWebToolSelection('canvas', tools).matched?.name, 'Canvas');
+  assert.equal(resolveWebToolSelection('image', tools).matched?.name, '生成图片');
+  assert.equal(resolveWebToolSelection('video', tools).matched?.name, '创作视频');
+  assert.equal(resolveWebToolSelection('music', tools).matched?.name, '创作音乐');
+  assert.equal(resolveWebToolSelection('guided-learning', tools).matched?.name, '学习辅导');
+  // Toggle items are skipped for fuzzy substring matches unless requested by exact name/id.
+  assert.equal(resolveWebToolSelection('Labs', tools).matched, null);
+  assert.equal(resolveWebToolSelection('个性化智能服务', tools).matched?.name, '个性化智能服务');
+});
+
+test('guessMimeType maps common media, document, and code extensions', () => {
+  assert.equal(guessMimeType('diagram.PNG'), 'image/png');
+  assert.equal(guessMimeType('/tmp/report.pdf'), 'application/pdf');
+  assert.equal(guessMimeType('C:\\repo\\src\\index.ts'), 'text/plain');
+  assert.equal(guessMimeType('notes.md'), 'text/markdown');
+  assert.equal(guessMimeType('clip.mp4'), 'video/mp4');
+  assert.equal(guessMimeType('Makefile'), 'application/octet-stream');
+  assert.equal(guessMimeType('archive.unknownext'), 'application/octet-stream');
+});
+
+test('mergeBridgeModelState syncs modes and web tools and preserves toggles when clearing activeWebTool', () => {
+  const prev = {
+    currentModel: 'Neon',
+    currentMode: '对话',
+    availableModes: [
+      { name: '对话', selected: true, disabled: false },
+      { name: '任务', selected: false, disabled: false },
+    ],
+    activeWebTool: 'Canvas',
+    availableWebTools: [
+      { name: 'Canvas', kind: 'tool', selected: true, disabled: false },
+      { name: 'Deep Research', kind: 'tool', selected: false, disabled: false },
+      { name: '个性化智能服务', kind: 'toggle', selected: true, disabled: false },
+    ],
+  };
+
+  const switched = mergeBridgeModelState(prev, {
+    currentMode: '任务',
+    activeWebTool: 'Deep Research',
+  });
+  assert.equal(switched.currentMode, '任务');
+  assert.equal(switched.availableModes[1].selected, true);
+  assert.equal(switched.availableModes[0].selected, false);
+  assert.equal(switched.activeWebTool, 'Deep Research');
+  assert.equal(switched.availableWebTools[0].selected, false);
+  assert.equal(switched.availableWebTools[1].selected, true);
+  assert.equal(switched.availableWebTools[2].selected, true);
+
+  const cleared = mergeBridgeModelState(switched, { activeWebTool: '' });
+  assert.equal(cleared.activeWebTool, undefined);
+  assert.equal(cleared.availableWebTools[0].selected, false);
+  assert.equal(cleared.availableWebTools[1].selected, false);
+  // Persistent account toggle keeps its selected state even when active tool chip is cleared.
+  assert.equal(cleared.availableWebTools[2].selected, true);
 });

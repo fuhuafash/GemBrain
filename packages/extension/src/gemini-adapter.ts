@@ -1,5 +1,12 @@
-import type { BridgeModelOption, BridgeThinkingOption } from '@gemini-mcp/shared';
+import type {
+  BridgeModeOption,
+  BridgeModelOption,
+  BridgeThinkingOption,
+  BridgeWebToolOption,
+} from '@gemini-mcp/shared';
 import { isVisible, SEND_BUTTON_SELECTORS, sleep } from './dom-utils.js';
+import { GeminiFileUploader, type FileUploadResult } from './gemini-file-upload.js';
+import { GeminiModeSwitcher, type ModeSelectResult } from './gemini-mode-switcher.js';
 import {
   GeminiModelMenu,
   MODEL_MENU_BUTTON_SELECTOR,
@@ -7,17 +14,30 @@ import {
   type ThinkingSelectResult,
 } from './gemini-model-menu.js';
 import {
+  GeminiToolsMenu,
+  TOOLS_MENU_BUTTON_SELECTOR,
+  type WebToolSelectResult,
+} from './gemini-tools-menu.js';
+import {
   extractCodeBlocksFromElement,
   extractResponseMarkdown as extractResponseMarkdownFromElement,
   type ExtractedCodeBlock,
 } from './response-markdown.js';
 
-export { MODEL_MENU_BUTTON_SELECTOR };
-export type { ExtractedCodeBlock, ModelSelectResult, ThinkingSelectResult };
+export { MODEL_MENU_BUTTON_SELECTOR, TOOLS_MENU_BUTTON_SELECTOR };
+export type {
+  ExtractedCodeBlock,
+  FileUploadResult,
+  ModeSelectResult,
+  ModelSelectResult,
+  ThinkingSelectResult,
+  WebToolSelectResult,
+};
 
 export interface SiteAdapter {
   getInputElement(): HTMLElement | null;
   getDraftText(): string;
+  hasPendingAttachments(): boolean;
   insertText(text: string, mode?: 'replace' | 'append'): boolean;
   submit(): boolean;
   isStreaming(): boolean;
@@ -41,6 +61,23 @@ export interface SiteAdapter {
   }>;
   selectModel(target: string): Promise<ModelSelectResult>;
   selectThinkingLevel(target: string): Promise<ThinkingSelectResult>;
+  getCurrentMode(): string | undefined;
+  listModes(): {
+    currentMode?: string;
+    availableModes: BridgeModeOption[];
+  };
+  selectMode(target: string): Promise<ModeSelectResult>;
+  getActiveWebTool(knownTools?: BridgeWebToolOption[]): string | undefined;
+  readVisibleWebToolOptions(): BridgeWebToolOption[];
+  listWebTools(): Promise<{
+    activeWebTool?: string;
+    availableWebTools: BridgeWebToolOption[];
+  }>;
+  selectWebTool(
+    target: string,
+    knownTools?: BridgeWebToolOption[],
+  ): Promise<WebToolSelectResult>;
+  uploadFiles(files: File[], timeoutMs?: number): Promise<FileUploadResult>;
 }
 
 const INPUT_SELECTORS = [
@@ -53,6 +90,8 @@ const INPUT_SELECTORS = [
 const STOP_BUTTON_SELECTORS = [
   'button[aria-label*="Stop" i]:not([disabled])',
   'button[aria-label*="停止"]:not([disabled])',
+  'button[aria-label*="取消任务"]:not([disabled])',
+  'button[aria-label*="Cancel task" i]:not([disabled])',
   'button.stop-button:not([disabled])',
   'button:has(mat-icon[fonticon="stop"]):not([disabled])',
   'button:has(.stop-icon):not([disabled])',
@@ -86,6 +125,9 @@ function appendLinesAsParagraphs(container: HTMLElement, text: string): void {
 
 export class GeminiWebAdapter implements SiteAdapter {
   private readonly modelMenu = new GeminiModelMenu();
+  private readonly modeSwitcher = new GeminiModeSwitcher();
+  private readonly toolsMenu = new GeminiToolsMenu();
+  private readonly fileUploader = new GeminiFileUploader();
 
   getInputElement(): HTMLElement | null {
     for (const sel of INPUT_SELECTORS) {
@@ -99,6 +141,10 @@ export class GeminiWebAdapter implements SiteAdapter {
     const input = this.getInputElement();
     if (!input) return '';
     return (input.innerText || input.textContent || '').replace(/\u200b/g, '').trim();
+  }
+
+  hasPendingAttachments(): boolean {
+    return this.fileUploader.hasPendingAttachments(this.getInputElement());
   }
 
   insertText(text: string, mode: 'replace' | 'append' = 'append'): boolean {
@@ -227,6 +273,7 @@ export class GeminiWebAdapter implements SiteAdapter {
     if (
       this.getResponses().length === 0 &&
       this.getDraftText().length === 0 &&
+      !this.hasPendingAttachments() &&
       this.getInputElement()
     ) {
       return true;
@@ -293,5 +340,46 @@ export class GeminiWebAdapter implements SiteAdapter {
 
   selectThinkingLevel(target: string): Promise<ThinkingSelectResult> {
     return this.modelMenu.selectThinkingLevel(target);
+  }
+
+  getCurrentMode(): string | undefined {
+    return this.modeSwitcher.getCurrentMode(this.getInputElement());
+  }
+
+  listModes(): {
+    currentMode?: string;
+    availableModes: BridgeModeOption[];
+  } {
+    return this.modeSwitcher.listModes(this.getInputElement());
+  }
+
+  selectMode(target: string): Promise<ModeSelectResult> {
+    return this.modeSwitcher.selectMode(target, this.getInputElement());
+  }
+
+  getActiveWebTool(knownTools?: BridgeWebToolOption[]): string | undefined {
+    return this.toolsMenu.getActiveWebTool(this.getInputElement(), knownTools);
+  }
+
+  readVisibleWebToolOptions(): BridgeWebToolOption[] {
+    return this.toolsMenu.readVisibleWebToolOptions();
+  }
+
+  listWebTools(): Promise<{
+    activeWebTool?: string;
+    availableWebTools: BridgeWebToolOption[];
+  }> {
+    return this.toolsMenu.listWebTools(this.getInputElement());
+  }
+
+  selectWebTool(
+    target: string,
+    knownTools?: BridgeWebToolOption[],
+  ): Promise<WebToolSelectResult> {
+    return this.toolsMenu.selectWebTool(target, this.getInputElement(), knownTools);
+  }
+
+  uploadFiles(files: File[], timeoutMs?: number): Promise<FileUploadResult> {
+    return this.fileUploader.uploadFiles(files, this.getInputElement(), timeoutMs);
   }
 }

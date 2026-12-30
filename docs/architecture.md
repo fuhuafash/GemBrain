@@ -89,14 +89,15 @@ sequenceDiagram
 | `POST` | `/api/servers/:name/reconnect` | 可选 Bearer | 重连指定 MCP Server |
 | `GET` | `/api/events` | 可选 Bearer | SSE 状态推送流，每 25s 发送 `: ping` 保活 |
 | `GET` | `/api/bridge/status` | 可选 Bearer | 查询 Gemini 网页桥接状态与上次任务摘要 |
-| `POST` | `/api/bridge/poll` | 可选 Bearer | 浏览器长轮询领任务；绑定 `AbortSignal` 到 `res.once('close')`，同 `tabId` 自动去重 |
+| `POST` | `/api/bridge/poll` | 可选 Bearer | 浏览器长轮询领任务；上报模型、思考等级、对话/任务模式与网页工具状态，绑定 `AbortSignal` 到 `res.once('close')`，同 `tabId` 自动去重 |
+| `GET` | `/api/bridge/jobs/:id/files/:fileId` | 可选 Bearer | 按活跃任务分片下发已登记本地附件二进制（支持 `?offset=&length=`，单片上限 4MB），任务完成或超时后自动清理索引 |
 | `POST` | `/api/bridge/jobs/:id/progress` | 可选 Bearer | 上报执行阶段并刷新对应标签页保活时间 |
-| `POST` | `/api/bridge/jobs/:id/complete` | 可选 Bearer | 提交任务结果，解除等待中的 `/api/bridge/ask` |
-| `POST` | `/api/bridge/ask` | 可选 Bearer | 入队提问任务（支持可选 `model`、`thinkingLevel` 动态切换模型与思考等级），无在线标签页时立即返回失败 |
-| `POST` | `/api/bridge/models` | 可选 Bearer | 入队 `list_models` 任务，实时读取网页端当前可用模型列表与思考等级选项 |
+| `POST` | `/api/bridge/jobs/:id/complete` | 可选 Bearer | 提交任务结果，释放暂存附件索引并解除等待中的 `/api/bridge/ask` |
+| `POST` | `/api/bridge/ask` | 可选 Bearer | 入队提问任务（支持可选 `model`、`thinkingLevel`、`mode`、`webTool`、`files`），无在线标签页时立即返回失败 |
+| `POST` | `/api/bridge/models` | 可选 Bearer | 入队 `list_models` 任务，实时读取网页端可用模型、思考等级、对话/任务模式与 `+` 菜单网页工具 |
 | `POST` | `/api/bridge/new-chat` | 可选 Bearer | 入队新建对话任务 |
 
-向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel` 与 `availableThinkingLevels`）、`gemini_web_ask`（支持可选 `model` 与 `thinkingLevel`，模型失败时降级当前模型并附带告警，思考等级不可用时自动就近降级并附带提示，传 `max` 选最高可用档）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
+向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel`、`availableThinkingLevels`、`currentMode`、`availableModes`、`activeWebTool` 与 `availableWebTools`）、`gemini_web_ask`（支持可选 `model`、`thinkingLevel`、`mode`、`webTool` 与 `files` 本地附件路径数组；模型/思考等级/模式/网页工具不可用时均附带 `[GemBridge]` 提示优雅降级）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
 
 ## 4. 配置自动同步与防自递归
 
@@ -126,6 +127,9 @@ sequenceDiagram
 | `GEMINI_MCP_PROXY_TOKEN` | `mcp-stdio.ts` | 无 | `mcp-stdio.js` 访问 Proxy 及自动拉起时透传 `--token` 的 Bearer 令牌 |
 | `GEMBRIDGE_NO_PAUSE` | `start-gemini-mcp.cmd` / `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本交互确认与 Windows 结束暂停（不影响 `cli.ts`） |
 | `GEMBRIDGE_NO_OPEN` | `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本自动在默认浏览器打开 `https://gemini.google.com`（等同 `--no-open`） |
+| `GEMBRIDGE_MAX_FILES` | `bridge-manager.ts` | `10` | 单次 `gemini_web_ask` 允许附加的最大本地文件数 |
+| `GEMBRIDGE_MAX_FILE_BYTES` | `bridge-manager.ts` | `20971520` (20MB) | 单文件大小上限（字节） |
+| `GEMBRIDGE_MAX_TOTAL_FILE_BYTES` | `bridge-manager.ts` | `52428800` (50MB) | 单次提问所有附件总大小上限（字节） |
 
 > 开启 Bearer 鉴权（`MCP_PROXY_TOKEN` 或 `--token`）后，除 `GET /health` 外全部 `/api/*` 与 `/mcp` 都会校验令牌：Chrome 扩展需在控制中心「访问令牌」中填入同一令牌，`mcp-stdio.js` 需配置 `GEMINI_MCP_PROXY_TOKEN`，直连 `/mcp` 的客户端需附带 `Authorization: Bearer <token>`。
 

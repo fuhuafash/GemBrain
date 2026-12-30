@@ -29,6 +29,8 @@ export class Sidebar {
   private errorBannerInner: HTMLDivElement;
   private bridgeMain: HTMLDivElement;
   private bridgeSub: HTMLDivElement;
+  private modeBadge: HTMLSpanElement;
+  private webToolBadge: HTMLSpanElement;
   private modelBadge: HTMLSpanElement;
   private segmented: HTMLDivElement;
   private segThumb: HTMLDivElement;
@@ -121,9 +123,19 @@ export class Sidebar {
     bridgeTitle.className = 'card-title';
     const bridgeLabel = document.createElement('span');
     bridgeLabel.textContent = '反重力联动';
+    const badgeGroup = document.createElement('div');
+    badgeGroup.className = 'badge-group';
+    this.modeBadge = document.createElement('span');
+    this.modeBadge.className = 'meta-pill mode-badge';
+    this.modeBadge.hidden = true;
+    this.webToolBadge = document.createElement('span');
+    this.webToolBadge.className = 'meta-pill tool-badge';
+    this.webToolBadge.hidden = true;
     this.modelBadge = document.createElement('span');
     this.modelBadge.className = 'meta-pill model-badge';
-    bridgeTitle.append(bridgeLabel, this.modelBadge);
+    this.modelBadge.hidden = true;
+    badgeGroup.append(this.modeBadge, this.webToolBadge, this.modelBadge);
+    bridgeTitle.append(bridgeLabel, badgeGroup);
     this.bridgeMain = document.createElement('div');
     this.bridgeMain.className = 'bridge-main';
     this.bridgeMain.textContent = '等待连接…';
@@ -494,14 +506,35 @@ export class Sidebar {
     const bridge: BridgeStatus | undefined = this.currentStatus?.bridge;
     const currentModel = online ? bridge?.currentModel?.trim() : '';
     const currentThinkingLevel = online ? bridge?.currentThinkingLevel?.trim() : '';
+    const currentMode = online ? bridge?.currentMode?.trim() : '';
+    const activeWebTool = online ? bridge?.activeWebTool?.trim() : '';
+
+    if (currentMode) {
+      this.modeBadge.textContent = currentMode;
+      this.modeBadge.hidden = false;
+    } else {
+      this.modeBadge.textContent = '';
+      this.modeBadge.hidden = true;
+    }
+
+    if (activeWebTool) {
+      this.webToolBadge.textContent = activeWebTool;
+      this.webToolBadge.hidden = false;
+    } else {
+      this.webToolBadge.textContent = '';
+      this.webToolBadge.hidden = true;
+    }
+
     if (currentModel) {
       this.modelBadge.textContent = currentThinkingLevel
         ? `${currentModel} (${currentThinkingLevel})`
         : currentModel;
+      this.modelBadge.hidden = false;
       this.modelBadge.classList.add('visible');
     } else {
       this.modelBadge.classList.remove('visible');
       this.modelBadge.textContent = '';
+      this.modelBadge.hidden = true;
     }
     const activePhase = this.localBridgeActivity || (bridge?.busy ? bridge.currentPhase : null);
 

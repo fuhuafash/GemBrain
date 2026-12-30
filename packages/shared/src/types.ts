@@ -84,11 +84,28 @@ export interface BridgeModelOption extends BridgeSelectOption {}
 
 export interface BridgeThinkingOption extends BridgeSelectOption {}
 
+export interface BridgeModeOption extends BridgeSelectOption {}
+
+export interface BridgeWebToolOption extends BridgeSelectOption {
+  kind?: 'tool' | 'toggle';
+}
+
+export interface BridgeFileAttachmentMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+}
+
 export interface BridgeModelState {
   currentModel?: string;
   availableModels?: BridgeModelOption[];
   currentThinkingLevel?: string;
   availableThinkingLevels?: BridgeThinkingOption[];
+  currentMode?: string;
+  availableModes?: BridgeModeOption[];
+  activeWebTool?: string;
+  availableWebTools?: BridgeWebToolOption[];
 }
 
 export interface BridgeModelStatePatch {
@@ -96,6 +113,10 @@ export interface BridgeModelStatePatch {
   availableModels?: BridgeModelOption[];
   currentThinkingLevel?: string;
   availableThinkingLevels?: BridgeThinkingOption[];
+  currentMode?: string;
+  availableModes?: BridgeModeOption[];
+  activeWebTool?: string;
+  availableWebTools?: BridgeWebToolOption[];
 }
 
 export interface BridgeTabInfo {
@@ -108,6 +129,10 @@ export interface BridgeTabInfo {
   availableModels?: BridgeModelOption[];
   currentThinkingLevel?: string;
   availableThinkingLevels?: BridgeThinkingOption[];
+  currentMode?: string;
+  availableModes?: BridgeModeOption[];
+  activeWebTool?: string;
+  availableWebTools?: BridgeWebToolOption[];
   lastSeenAt: number;
 }
 
@@ -120,6 +145,9 @@ export interface BridgeJob {
   newChat?: boolean;
   model?: string;
   thinkingLevel?: string;
+  mode?: string;
+  webTool?: string;
+  files?: BridgeFileAttachmentMeta[];
   timeoutMs: number;
   createdAt: number;
 }
@@ -134,6 +162,14 @@ export interface BridgeJobResult {
   currentThinkingLevel?: string;
   availableThinkingLevels?: BridgeThinkingOption[];
   thinkingWarning?: string;
+  currentMode?: string;
+  availableModes?: BridgeModeOption[];
+  modeWarning?: string;
+  activeWebTool?: string;
+  availableWebTools?: BridgeWebToolOption[];
+  webToolWarning?: string;
+  uploadedFiles?: string[];
+  fileWarning?: string;
   durationMs: number;
 }
 
@@ -152,6 +188,10 @@ export interface BridgeStatus {
   availableModels?: BridgeModelOption[];
   currentThinkingLevel?: string;
   availableThinkingLevels?: BridgeThinkingOption[];
+  currentMode?: string;
+  availableModes?: BridgeModeOption[];
+  activeWebTool?: string;
+  availableWebTools?: BridgeWebToolOption[];
   currentJobId?: string;
   currentPhase?: string;
   lastJobSummary?: BridgeLastJobSummary;

@@ -120,7 +120,7 @@ export class McpManager extends EventEmitter {
 
   private createClient(): Client {
     return new Client(
-      { name: 'gemini-mcp-proxy', version: '0.1.0' },
+      { name: 'gemini-mcp-proxy', version: '0.1.1' },
       { capabilities: {} },
     );
   }

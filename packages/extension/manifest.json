@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GemBridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Connect Gemini Web to local MCP servers via a lightweight local proxy.",
   "icons": {
     "16": "icons/icon16.png",

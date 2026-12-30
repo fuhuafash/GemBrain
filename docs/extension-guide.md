@@ -9,7 +9,7 @@
   - `content.ts`：组合根入口（`Sidebar` 绑定、状态轮询与上下文失效统一清理）。
   - `bridge-worker.ts`：反重力外置大脑长轮询链路，通过 `@gemini-mcp/shared` 的 `mergeBridgeModelState()` 维护单一模型/思考等级状态。
   - `mcp-scanner.ts`：网页 MCP 工具卡片扫描、SPA 历史防重放与自动批量执行。
-  - `gemini-adapter.ts` / `gemini-model-menu.ts` / `response-markdown.ts` / `dom-utils.ts`：基础页面适配、双层模型菜单探测、回复 Markdown 提取与共享 DOM 工具。
+  - `gemini-adapter.ts` / `gemini-model-menu.ts` / `gemini-mode-switcher.ts` / `gemini-tools-menu.ts` / `gemini-file-upload.ts` / `response-markdown.ts` / `dom-utils.ts`：基础页面适配、双层模型菜单探测、对话/任务模式切换、`+` 菜单网页工具管理、无弹窗附件上传、回复 Markdown 提取与共享 DOM 工具。
   - `sidebar.ts` / `sidebar-styles.ts` / `tool-card.ts`：控制中心 UI、静态样式与工具执行胶囊。
 - **禁止从 content script 直接 fetch 本地 Proxy**：所有 `http://127.0.0.1:*` 请求必须经 `chrome.runtime.sendMessage` 交由 `background.ts` Service Worker 转发，以绕过 Mixed Content 与 Private Network Access 限制。
 - **防 XSS**：严禁把模型输出或工具结果写入 `innerHTML`。输入文本注入通过逐行创建 `<p>` / `<br>` 并设置 `textContent` 完成；卡片与控制中心同样只使用 `textContent`。
@@ -22,6 +22,7 @@
 export interface SiteAdapter {
   getInputElement(): HTMLElement | null;
   getDraftText(): string;
+  hasPendingAttachments(): boolean;
   insertText(text: string, mode?: 'replace' | 'append'): boolean;
   submit(): boolean;
   isStreaming(): boolean;
@@ -45,6 +46,14 @@ export interface SiteAdapter {
   }>;
   selectModel(target: string): Promise<ModelSelectResult>;
   selectThinkingLevel(target: string): Promise<ThinkingSelectResult>;
+  getCurrentMode(): string | undefined;
+  listModes(): { currentMode?: string; availableModes: BridgeModeOption[] };
+  selectMode(target: string): Promise<ModeSelectResult>;
+  getActiveWebTool(knownTools?: BridgeWebToolOption[]): string | undefined;
+  readVisibleWebToolOptions(): BridgeWebToolOption[];
+  listWebTools(): Promise<{ activeWebTool?: string; availableWebTools: BridgeWebToolOption[] }>;
+  selectWebTool(target: string, knownTools?: BridgeWebToolOption[]): Promise<WebToolSelectResult>;
+  uploadFiles(files: File[], timeoutMs?: number): Promise<FileUploadResult>;
 }
 ```
 
@@ -53,6 +62,9 @@ Gemini Web 改版时，只需集中检查以下选择器维护点：
 - `dom-utils.ts` 中的 `SEND_BUTTON_SELECTORS`：发送按钮（供 `submit()` 与 `mcp-scanner.ts` 共享；找不到或不可用时 `submit()` 会兜底派发 `Enter` 键盘事件）
 - `gemini-adapter.ts` 顶部的 `INPUT_SELECTORS`、`STOP_BUTTON_SELECTORS`、`NEW_CHAT_SELECTORS`：富文本输入框、停止生成按钮与新对话按钮
 - `gemini-model-menu.ts` 顶部的 `MODEL_MENU_BUTTON_SELECTOR`、`MODEL_OPTION_SELECTOR_GROUPS` 与 `THINKING_*`：模型与思考等级双层菜单选择器
+- `gemini-mode-switcher.ts` 中的 `MODE_BUTTON_SELECTOR` 与 `EXCLUDED_ANCESTOR_SELECTOR`：输入框旁的「对话 / 任务」模式切换器探测（基于语义角色、中英文别名与计算背景高亮综合识别）
+- `gemini-tools-menu.ts` 顶部的 `TOOLS_MENU_BUTTON_SELECTOR` 与 `MENU_ITEM_SELECTOR`：`+` 菜单网页工具探测（自动过滤上传动作项，标记开关型项为 `toggle`，并实时读取输入框已激活工具胶囊）
+- `gemini-file-upload.ts` 中的 `ATTACHMENT_PREVIEW_SELECTOR`、`UPLOAD_SPINNER_SELECTOR` 与三段式注入：优先向已挂载的 `<input type="file">` 注入，否则依次尝试合成 `DragEvent` 拖放与 `ClipboardEvent('paste')`，全程不触发系统文件选择弹窗，并等待上传进度条消失后再提交
 
 ### 2026 版 Gemini Web DOM 结构要点
 

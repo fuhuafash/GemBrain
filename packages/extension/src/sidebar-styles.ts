@@ -430,6 +430,20 @@ button.btn.small {
   padding: 1px 6px;
   border-radius: 999px;
 }
+.badge-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mode-badge {
+  color: var(--text-secondary);
+}
+.tool-badge {
+  color: var(--accent);
+  background: rgba(0, 122, 255, 0.12);
+}
 .model-badge {
   opacity: 0;
   transform: scale(0.92);

@@ -324,6 +324,11 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
     await new Promise((r) => setTimeout(r, 80));
 
     await agyClient.connect(transport);
+    const instructions = agyClient.getInstructions();
+    assert.ok(typeof instructions === 'string' && instructions.length > 0 && instructions.length < 1500);
+    assert.match(instructions, /gemini_web_status/);
+    assert.doesNotMatch(instructions, /AGENTS\.md|SKILL\.md|Gate [ABC]/);
+
     const listed = await agyClient.listTools();
     const statusTool = listed.tools.find((t) => t.name === 'gemini_web_status');
     const askTool = listed.tools.find((t) => t.name === 'gemini_web_ask');
@@ -455,8 +460,32 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
     assert.equal(mcpConfig.mcpServers['gemini-web'].env.GEMINI_MCP_PROXY_URL, 'http://127.0.0.1:3098');
     assert.match(mcpConfig.mcpServers['gemini-web'].args[0], /mcp-stdio\.js$/);
 
-    const rulesBytes = fs.statSync(path.join(targetDir, 'rules', 'AGENTS.md')).size;
-    assert.ok(rulesBytes > 200 && rulesBytes < 24000);
+    const rulesPath = path.join(targetDir, 'rules', 'AGENTS.md');
+    const rulesText = fs.readFileSync(rulesPath, 'utf-8');
+    const rulesBytes = Buffer.byteLength(rulesText.replace(/\r\n/g, '\n'), 'utf-8');
+    assert.ok(rulesBytes > 200 && rulesBytes < 3500, `Expected slim rules/AGENTS.md, got ${rulesBytes} bytes`);
+    assert.match(rulesText, /gemini-advisor/);
+    assert.doesNotMatch(rulesText, /timeoutSec|deep-research|availableThinkingLevels/);
+
+    const skillText = fs.readFileSync(
+      path.join(targetDir, 'skills', 'gemini-advisor', 'SKILL.md'),
+      'utf-8',
+    ).replace(/\r\n/g, '\n');
+    const fmMatch = skillText.match(/^---\n([\s\S]*?)\n---\n/);
+    assert.ok(fmMatch, 'Expected YAML frontmatter in SKILL.md');
+    const fm = fmMatch[1];
+    assert.match(fm, /^name:\s*gemini-advisor$/m);
+    const descMatch = fm.match(/^description:\s*(?:>-\s*\n((?:[ \t]+.*\n?)+)|(.+))$/m);
+    assert.ok(descMatch, 'Expected description in SKILL.md frontmatter');
+    const descText = (descMatch[1] ?? descMatch[2]).replace(/\s+/g, ' ').trim();
+    assert.ok(descText.length > 0 && descText.length < 320, `Expected concise SKILL.md description, got ${descText.length} chars`);
+    for (const step of ['Step 1', 'Step 2', 'Step 3', 'Step 4']) {
+      assert.ok(skillText.includes(step), `Expected ${step} in SKILL.md`);
+    }
+
+    const pluginManifest = JSON.parse(fs.readFileSync(path.join(targetDir, 'plugin.json'), 'utf-8'));
+    assert.equal(pluginManifest.displayName, 'GemBridge');
+    assert.ok(Array.isArray(pluginManifest.suggestedPrompts) && pluginManifest.suggestedPrompts.length === 3);
 
     // Reinstall updates files in-place without deleting targetDir (avoids Windows EPERM when watched).
     const sentinel = path.join(targetDir, '.keep-sentinel');
@@ -1127,4 +1156,221 @@ test('start-gemini-mcp.mjs builds cross-platform browser launch commands and han
     },
   });
   assert.equal(exitedHealth, null);
+});
+
+test('BridgeManager & /mcp support mode, webTool, and chunked staged file transfer with auth & cleanup', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-files-test-'));
+  const binPath = path.join(tmpDir, 'sample.png');
+  const txtPath = path.join(tmpDir, 'notes.md');
+  const binContent = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const txtContent = Buffer.from('# Design\nHello GemBridge!\n', 'utf-8');
+  fs.writeFileSync(binPath, binContent);
+  fs.writeFileSync(txtPath, txtContent);
+
+  const manager = new McpManager({ logger: () => {} });
+  const bridge = new BridgeManager();
+  const token = 'file-secret-token';
+  const proxyServer = createProxyServer(manager, { authToken: token, bridge });
+
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  const addr = proxyServer.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  const agyClient = new Client({ name: 'test-antigravity-files', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+    requestInit: { headers: authHeaders },
+  });
+
+  let stagedJobId = '';
+  const fetchedBuffers = new Map();
+
+  const pollPromise = (async () => {
+    const pollRes = await fetch(`${baseUrl}/api/bridge/poll`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tabId: 'tab-files',
+        url: 'https://gemini.google.com/app',
+        title: 'Gemini',
+        streaming: false,
+        hasDraft: false,
+        currentModel: 'Neon',
+        currentMode: '对话',
+        availableModes: [
+          { name: '对话', selected: true, disabled: false },
+          { name: '任务', selected: false, disabled: false },
+        ],
+        timeoutMs: 10000,
+      }),
+    });
+    const { job } = await pollRes.json();
+    assert.ok(job);
+    assert.equal(job.type, 'ask');
+    assert.equal(job.mode, 'task');
+    assert.equal(job.webTool, 'canvas');
+    assert.equal(job.files.length, 2);
+    assert.equal(job.files[0].name, 'sample.png');
+    assert.equal(job.files[0].mimeType, 'image/png');
+    assert.equal(job.files[0].size, binContent.length);
+    assert.equal(job.files[1].name, 'notes.md');
+    assert.equal(job.files[1].mimeType, 'text/markdown');
+    stagedJobId = job.id;
+
+    // Unauthenticated chunk download must be rejected with 401.
+    const unauthFileRes = await fetch(
+      `${baseUrl}/api/bridge/jobs/${job.id}/files/${job.files[0].id}`,
+    );
+    assert.equal(unauthFileRes.status, 401);
+
+    // Fetch each file in tiny 7-byte chunks to verify offset/length/EOF framing.
+    for (const fileMeta of job.files) {
+      const chunks = [];
+      let offset = 0;
+      let eof = false;
+      while (!eof) {
+        const res = await fetch(
+          `${baseUrl}/api/bridge/jobs/${job.id}/files/${fileMeta.id}?offset=${offset}&length=7`,
+          { headers: authHeaders },
+        );
+        assert.equal(res.status, 200);
+        const part = Buffer.from(await res.arrayBuffer());
+        chunks.push(part);
+        offset += part.length;
+        eof = res.headers.get('x-file-eof') === '1';
+      }
+      fetchedBuffers.set(fileMeta.name, Buffer.concat(chunks));
+    }
+
+    await fetch(`${baseUrl}/api/bridge/jobs/${job.id}/complete`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ok: true,
+        reply: 'Analyzed both attachments in task mode.',
+        currentModel: 'Neon',
+        currentMode: '任务',
+        availableModes: [
+          { name: '对话', selected: false, disabled: false },
+          { name: '任务', selected: true, disabled: false },
+        ],
+        activeWebTool: 'Canvas',
+        availableWebTools: [
+          { name: 'Canvas', kind: 'tool', selected: true, disabled: false },
+          { name: 'Deep Research', kind: 'tool', selected: false, disabled: false },
+        ],
+        uploadedFiles: ['sample.png', 'notes.md'],
+        modeWarning: '已自动切换到任务模式',
+        durationMs: 420,
+      }),
+    });
+  })();
+
+  try {
+    await agyClient.connect(transport);
+    await new Promise((r) => setTimeout(r, 80));
+
+    const askRes = await agyClient.callTool({
+      name: 'gemini_web_ask',
+      arguments: {
+        prompt: 'Inspect the image and notes.',
+        newChat: true,
+        mode: 'task',
+        webTool: 'canvas',
+        files: [binPath, txtPath],
+      },
+    });
+    await pollPromise;
+
+    assert.equal(askRes.isError, undefined);
+    const replyText = askRes.content[0].text;
+    assert.match(replyText, /\[GemBridge\] 模式提示：已自动切换到任务模式/);
+    assert.match(replyText, /Analyzed both attachments in task mode\./);
+
+    assert.deepEqual(fetchedBuffers.get('sample.png'), binContent);
+    assert.deepEqual(fetchedBuffers.get('notes.md'), txtContent);
+
+    // Staged files must be purged immediately upon job completion.
+    const afterCompleteRes = await fetch(
+      `${baseUrl}/api/bridge/jobs/${stagedJobId}/files/file_0`,
+      { headers: authHeaders },
+    );
+    assert.equal(afterCompleteRes.status, 404);
+
+    // Status reflects updated mode and active web tool.
+    const statusRes = await agyClient.callTool({
+      name: 'gemini_web_status',
+      arguments: {},
+    });
+    const status = JSON.parse(statusRes.content[0].text);
+    assert.equal(status.currentMode, '任务');
+    assert.equal(status.activeWebTool, 'Canvas');
+    assert.equal(status.availableWebTools.length, 2);
+  } finally {
+    await agyClient.close().catch(() => {});
+    bridge.close();
+    await new Promise((resolve) => {
+      proxyServer.close(resolve);
+      proxyServer.closeAllConnections?.();
+    });
+    await manager.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('BridgeManager.enqueueAsk validates file existence, regular file type, count, and size limits', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-limit-test-'));
+  const small1 = path.join(tmpDir, 'a.txt');
+  const small2 = path.join(tmpDir, 'b.txt');
+  const small3 = path.join(tmpDir, 'c.txt');
+  const big = path.join(tmpDir, 'big.bin');
+  fs.writeFileSync(small1, Buffer.alloc(12, 65));
+  fs.writeFileSync(small2, Buffer.alloc(14, 66));
+  fs.writeFileSync(small3, Buffer.alloc(4, 67));
+  fs.writeFileSync(big, Buffer.alloc(20, 68));
+
+  const bridge = new BridgeManager({
+    fileLimits: { maxFiles: 2, maxFileBytes: 16, maxTotalBytes: 24 },
+  });
+
+  // Register a tab so enqueueAsk reaches file validation cleanly.
+  const ac = new AbortController();
+  const waitP = bridge.waitForNextJob(
+    { tabId: 'tab-limits', url: 'https://gemini.google.com/app', title: 'Gemini', streaming: false, hasDraft: false },
+    5000,
+    ac.signal,
+  );
+
+  try {
+    const missing = await bridge.enqueueAsk({
+      prompt: 'hi',
+      files: [path.join(tmpDir, 'missing.txt')],
+    });
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /File not found/i);
+
+    const dirErr = await bridge.enqueueAsk({ prompt: 'hi', files: [tmpDir] });
+    assert.equal(dirErr.ok, false);
+    assert.match(dirErr.error, /not a regular file/i);
+
+    const tooMany = await bridge.enqueueAsk({
+      prompt: 'hi',
+      files: [small1, small2, small3],
+    });
+    assert.equal(tooMany.ok, false);
+    assert.match(tooMany.error, /Too many files/i);
+
+    const tooBig = await bridge.enqueueAsk({ prompt: 'hi', files: [big] });
+    assert.equal(tooBig.ok, false);
+    assert.match(tooBig.error, /per-file limit/i);
+
+    const totalBig = await bridge.enqueueAsk({ prompt: 'hi', files: [small1, small2] });
+    assert.equal(totalBig.ok, false);
+    assert.match(totalBig.error, /Total attachment size/i);
+  } finally {
+    ac.abort();
+    await waitP;
+    bridge.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

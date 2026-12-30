@@ -1,7 +1,13 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  classifyChatMode,
+  classifyWebTool,
+  guessMimeType,
   mergeBridgeModelState,
+  type BridgeFileAttachmentMeta,
   type BridgeJob,
   type BridgeJobResult,
   type BridgeLastJobSummary,
@@ -11,8 +17,51 @@ import {
 
 const TAB_TTL_MS = 25000;
 const DEFAULT_ASK_TIMEOUT_MS = 180000;
+const DEFAULT_LONG_ASK_TIMEOUT_MS = 300000;
 const DEFAULT_NEW_CHAT_TIMEOUT_MS = 30000;
 const DEFAULT_LIST_MODELS_TIMEOUT_MS = 15000;
+const DEFAULT_MAX_FILES = 10;
+const DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024;
+const DEFAULT_MAX_TOTAL_FILE_BYTES = 50 * 1024 * 1024;
+
+export interface StagedJobFile extends BridgeFileAttachmentMeta {
+  localPath: string;
+}
+
+export interface BridgeFileLimits {
+  maxFiles: number;
+  maxFileBytes: number;
+  maxTotalBytes: number;
+}
+
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function getFileLimits(override?: Partial<BridgeFileLimits>): BridgeFileLimits {
+  return {
+    maxFiles: override?.maxFiles ?? parsePositiveIntEnv('GEMBRIDGE_MAX_FILES', DEFAULT_MAX_FILES),
+    maxFileBytes:
+      override?.maxFileBytes ??
+      parsePositiveIntEnv('GEMBRIDGE_MAX_FILE_BYTES', DEFAULT_MAX_FILE_BYTES),
+    maxTotalBytes:
+      override?.maxTotalBytes ??
+      parsePositiveIntEnv('GEMBRIDGE_MAX_TOTAL_FILE_BYTES', DEFAULT_MAX_TOTAL_FILE_BYTES),
+  };
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  if (bytes >= 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${bytes} B`;
+}
 
 interface PendingJob {
   job: BridgeJob;
@@ -33,9 +82,16 @@ export class BridgeManager extends EventEmitter {
   private tabs = new Map<string, BridgeTabInfo>();
   private queue: BridgeJob[] = [];
   private activeJobs = new Map<string, PendingJob>();
+  private stagedFiles = new Map<string, StagedJobFile[]>();
   private waiters: PollWaiter[] = [];
   private lastJobSummary?: BridgeLastJobSummary;
   private closed = false;
+  private readonly fileLimitsOverride?: Partial<BridgeFileLimits>;
+
+  constructor(options?: { fileLimits?: Partial<BridgeFileLimits> }) {
+    super();
+    this.fileLimitsOverride = options?.fileLimits;
+  }
 
   private pruneTabs(now = Date.now()): void {
     const busyTabIds = new Set<string>();
@@ -83,6 +139,10 @@ export class BridgeManager extends EventEmitter {
       ...(latestTab?.availableThinkingLevels
         ? { availableThinkingLevels: latestTab.availableThinkingLevels }
         : {}),
+      ...(latestTab?.currentMode ? { currentMode: latestTab.currentMode } : {}),
+      ...(latestTab?.availableModes ? { availableModes: latestTab.availableModes } : {}),
+      ...(latestTab?.activeWebTool ? { activeWebTool: latestTab.activeWebTool } : {}),
+      ...(latestTab?.availableWebTools ? { availableWebTools: latestTab.availableWebTools } : {}),
       currentJobId: current?.job.id,
       currentPhase: current?.phase,
       lastJobSummary: this.lastJobSummary,
@@ -97,6 +157,10 @@ export class BridgeManager extends EventEmitter {
       availableModels: info.availableModels,
       currentThinkingLevel: info.currentThinkingLevel,
       availableThinkingLevels: info.availableThinkingLevels,
+      currentMode: info.currentMode,
+      availableModes: info.availableModes,
+      activeWebTool: info.activeWebTool,
+      availableWebTools: info.availableWebTools,
     });
 
     this.tabs.set(info.tabId, {
@@ -113,12 +177,20 @@ export class BridgeManager extends EventEmitter {
     const thinkingLevelsChanged =
       JSON.stringify(prev?.availableThinkingLevels) !==
       JSON.stringify(merged.availableThinkingLevels);
+    const modesChanged =
+      JSON.stringify(prev?.availableModes) !== JSON.stringify(merged.availableModes);
+    const webToolsChanged =
+      JSON.stringify(prev?.availableWebTools) !== JSON.stringify(merged.availableWebTools);
     if (
       !wasConnected ||
       prev?.currentModel !== merged.currentModel ||
       prev?.currentThinkingLevel !== merged.currentThinkingLevel ||
+      prev?.currentMode !== merged.currentMode ||
+      prev?.activeWebTool !== merged.activeWebTool ||
       modelsChanged ||
-      thinkingLevelsChanged
+      thinkingLevelsChanged ||
+      modesChanged ||
+      webToolsChanged
     ) {
       this.emitChange();
     }
@@ -134,7 +206,7 @@ export class BridgeManager extends EventEmitter {
       job.type === 'new_chat'
         ? '正在新建对话…'
         : job.type === 'list_models'
-          ? '正在读取模型列表…'
+          ? '正在读取页面选项…'
           : '正在发送给 Gemini…';
     this.emitChange();
     return job;
@@ -204,7 +276,69 @@ export class BridgeManager extends EventEmitter {
     });
   }
 
-  private enqueue(job: BridgeJob): Promise<BridgeJobResult> {
+  private stageLocalFiles(filePaths: string[]): { files?: StagedJobFile[]; error?: string } {
+    const cleaned = filePaths
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (cleaned.length === 0) {
+      return { files: [] };
+    }
+
+    const limits = getFileLimits(this.fileLimitsOverride);
+    if (cleaned.length > limits.maxFiles) {
+      return {
+        error: `Too many files (${cleaned.length}). Maximum allowed per request is ${limits.maxFiles}.`,
+      };
+    }
+
+    const staged: StagedJobFile[] = [];
+    let totalBytes = 0;
+
+    for (let i = 0; i < cleaned.length; i++) {
+      const rawPath = cleaned[i];
+      const resolved = path.resolve(rawPath);
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(resolved);
+      } catch {
+        return { error: `File not found: ${rawPath}` };
+      }
+      if (!stat.isFile()) {
+        return { error: `Path is not a regular file: ${rawPath}` };
+      }
+      if (stat.size > limits.maxFileBytes) {
+        return {
+          error: `File "${path.basename(resolved)}" (${formatBytes(stat.size)}) exceeds the ${formatBytes(limits.maxFileBytes)} per-file limit.`,
+        };
+      }
+      totalBytes += stat.size;
+      if (totalBytes > limits.maxTotalBytes) {
+        return {
+          error: `Total attachment size (${formatBytes(totalBytes)}) exceeds the ${formatBytes(limits.maxTotalBytes)} per-request limit.`,
+        };
+      }
+
+      const name = path.basename(resolved);
+      staged.push({
+        id: `file_${i}`,
+        name,
+        mimeType: guessMimeType(name),
+        size: stat.size,
+        localPath: resolved,
+      });
+    }
+
+    return { files: staged };
+  }
+
+  getStagedFile(jobId: string, fileId: string): StagedJobFile | undefined {
+    const list = this.stagedFiles.get(jobId);
+    if (!list) return undefined;
+    return list.find((item) => item.id === fileId);
+  }
+
+  private enqueue(job: BridgeJob, staged?: StagedJobFile[]): Promise<BridgeJobResult> {
     this.pruneTabs();
     if (this.closed) {
       return Promise.resolve({
@@ -222,11 +356,16 @@ export class BridgeManager extends EventEmitter {
       });
     }
 
+    if (staged && staged.length > 0) {
+      this.stagedFiles.set(job.id, staged);
+    }
+
     return new Promise<BridgeJobResult>((resolve) => {
       const timer = setTimeout(() => {
         const pending = this.activeJobs.get(job.id);
         if (!pending) return;
         this.activeJobs.delete(job.id);
+        this.stagedFiles.delete(job.id);
         this.queue = this.queue.filter((q) => q.id !== job.id);
         const durationMs = Date.now() - job.createdAt;
         const result: BridgeJobResult = {
@@ -261,6 +400,9 @@ export class BridgeManager extends EventEmitter {
     newChat?: boolean;
     model?: string;
     thinkingLevel?: string;
+    mode?: string;
+    webTool?: string;
+    files?: string[];
     timeoutMs?: number;
   }): Promise<BridgeJobResult> {
     const prompt = options.prompt.trim();
@@ -273,6 +415,31 @@ export class BridgeManager extends EventEmitter {
     }
     const model = options.model?.trim() || undefined;
     const thinkingLevel = options.thinkingLevel?.trim() || undefined;
+    const mode = options.mode?.trim() || undefined;
+    const webTool = options.webTool?.trim() || undefined;
+
+    let staged: StagedJobFile[] | undefined;
+    if (Array.isArray(options.files) && options.files.length > 0) {
+      const stagedRes = this.stageLocalFiles(options.files);
+      if (stagedRes.error) {
+        return Promise.resolve({
+          ok: false,
+          error: stagedRes.error,
+          durationMs: 0,
+        });
+      }
+      staged = stagedRes.files;
+    }
+
+    const isLongRunning =
+      (mode ? classifyChatMode(mode) === 'task' : false) ||
+      (webTool ? classifyWebTool(webTool) === 'deep-research' : false);
+    const defaultTimeout = isLongRunning ? DEFAULT_LONG_ASK_TIMEOUT_MS : DEFAULT_ASK_TIMEOUT_MS;
+    const fileMetas: BridgeFileAttachmentMeta[] | undefined =
+      staged && staged.length > 0
+        ? staged.map(({ id, name, mimeType, size }) => ({ id, name, mimeType, size }))
+        : undefined;
+
     const job: BridgeJob = {
       id: `job_${randomUUID().slice(0, 8)}`,
       type: 'ask',
@@ -280,10 +447,13 @@ export class BridgeManager extends EventEmitter {
       newChat: Boolean(options.newChat),
       ...(model ? { model } : {}),
       ...(thinkingLevel ? { thinkingLevel } : {}),
-      timeoutMs: Math.max(5000, options.timeoutMs ?? DEFAULT_ASK_TIMEOUT_MS),
+      ...(mode ? { mode } : {}),
+      ...(webTool ? { webTool } : {}),
+      ...(fileMetas ? { files: fileMetas } : {}),
+      timeoutMs: Math.max(5000, options.timeoutMs ?? defaultTimeout),
       createdAt: Date.now(),
     };
-    return this.enqueue(job);
+    return this.enqueue(job, staged);
   }
 
   enqueueNewChat(timeoutMs = DEFAULT_NEW_CHAT_TIMEOUT_MS): Promise<BridgeJobResult> {
@@ -323,6 +493,7 @@ export class BridgeManager extends EventEmitter {
     if (!pending) return false;
     clearTimeout(pending.timer);
     this.activeJobs.delete(jobId);
+    this.stagedFiles.delete(jobId);
     this.queue = this.queue.filter((q) => q.id !== jobId);
     if (pending.claimedBy) {
       const tab = this.tabs.get(pending.claimedBy);
@@ -339,6 +510,16 @@ export class BridgeManager extends EventEmitter {
               : undefined,
           availableThinkingLevels: Array.isArray(rawResult.availableThinkingLevels)
             ? rawResult.availableThinkingLevels
+            : undefined,
+          currentMode:
+            typeof rawResult.currentMode === 'string' ? rawResult.currentMode : undefined,
+          availableModes: Array.isArray(rawResult.availableModes)
+            ? rawResult.availableModes
+            : undefined,
+          activeWebTool:
+            typeof rawResult.activeWebTool === 'string' ? rawResult.activeWebTool : undefined,
+          availableWebTools: Array.isArray(rawResult.availableWebTools)
+            ? rawResult.availableWebTools
             : undefined,
         });
         this.tabs.set(pending.claimedBy, {
@@ -380,6 +561,34 @@ export class BridgeManager extends EventEmitter {
       ...(typeof rawResult.thinkingWarning === 'string' && rawResult.thinkingWarning.trim()
         ? { thinkingWarning: rawResult.thinkingWarning.trim() }
         : {}),
+      ...(typeof rawResult.currentMode === 'string' && rawResult.currentMode.trim()
+        ? { currentMode: rawResult.currentMode.trim() }
+        : {}),
+      ...(Array.isArray(rawResult.availableModes)
+        ? { availableModes: rawResult.availableModes }
+        : {}),
+      ...(typeof rawResult.modeWarning === 'string' && rawResult.modeWarning.trim()
+        ? { modeWarning: rawResult.modeWarning.trim() }
+        : {}),
+      ...(typeof rawResult.activeWebTool === 'string' && rawResult.activeWebTool.trim()
+        ? { activeWebTool: rawResult.activeWebTool.trim() }
+        : {}),
+      ...(Array.isArray(rawResult.availableWebTools)
+        ? { availableWebTools: rawResult.availableWebTools }
+        : {}),
+      ...(typeof rawResult.webToolWarning === 'string' && rawResult.webToolWarning.trim()
+        ? { webToolWarning: rawResult.webToolWarning.trim() }
+        : {}),
+      ...(Array.isArray(rawResult.uploadedFiles)
+        ? {
+            uploadedFiles: rawResult.uploadedFiles.filter(
+              (f): f is string => typeof f === 'string' && f.trim().length > 0,
+            ),
+          }
+        : {}),
+      ...(typeof rawResult.fileWarning === 'string' && rawResult.fileWarning.trim()
+        ? { fileWarning: rawResult.fileWarning.trim() }
+        : {}),
       durationMs,
     };
 
@@ -414,6 +623,7 @@ export class BridgeManager extends EventEmitter {
       });
     }
     this.activeJobs.clear();
+    this.stagedFiles.clear();
     this.queue = [];
     this.tabs.clear();
   }

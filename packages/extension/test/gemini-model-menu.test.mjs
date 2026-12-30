@@ -139,3 +139,29 @@ test('SEND_BUTTON_SELECTOR matches legacy aria-label, 2026 data-testid, and wrap
   const unrelatedBtn = h('button', { 'aria-label': 'Cancel' });
   assert.equal(unrelatedBtn.matches(sel), false);
 });
+
+test('filterThinkingOptionElements excludes + menu upload/tool items and scopes to thinking panel', () => {
+  const low = h('button', { role: 'menuitemradio' }, h('span', {}, '低'), h('span', {}, '快速、高效'));
+  const med = h('button', { role: 'menuitemradio' }, h('span', {}, '中'), h('span', {}, '深度适中'));
+  const high = h('button', { role: 'menuitemradio' }, h('span', {}, '高'), h('span', {}, '超级详尽'));
+  const thinkingPanel = h('div', { role: 'menu' }, low, med, high);
+
+  const upload = h('button', { role: 'menuitem' }, h('span', {}, '上传文件'));
+  const drive = h('button', { role: 'menuitem' }, h('span', {}, '从云端硬盘添加'));
+  const moreTools = h('button', { role: 'menuitem' }, h('span', {}, '更多工具'));
+  const canvas = h('button', { role: 'menuitem' }, h('span', {}, 'Canvas'));
+  const plusPanel = h('div', { role: 'menu' }, upload, drive, moreTools, canvas);
+
+  const filtered = menuMod.filterThinkingOptionElements(
+    [low, med, high, upload, drive, moreTools, canvas],
+    null,
+    [],
+    null,
+  );
+  assert.deepEqual(
+    filtered.map((el) => menuMod.parseThinkingOption(el).name),
+    ['低', '中', '高'],
+  );
+  assert.equal(thinkingPanel.children.length, 3);
+  assert.equal(plusPanel.children.length, 4);
+});

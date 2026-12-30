@@ -1,9 +1,11 @@
 import type {
+  BridgeModeOption,
   BridgeModelOption,
   BridgeModelState,
   BridgeModelStatePatch,
   BridgeSelectOption,
   BridgeThinkingOption,
+  BridgeWebToolOption,
 } from './types.js';
 
 function normalizeOptionKey(value: string): string {
@@ -30,6 +32,29 @@ export function syncOptionSelection<T extends BridgeSelectOption>(
     ...opt,
     selected: idx === matchIdx,
   }));
+}
+
+function syncWebToolSelection(
+  options: BridgeWebToolOption[] | undefined,
+  activeWebTool: string | undefined,
+  explicitlyCleared: boolean,
+): BridgeWebToolOption[] | undefined {
+  if (!options || options.length === 0) return options;
+  if (explicitlyCleared) {
+    return options.map((opt) => (opt.kind === 'toggle' ? opt : { ...opt, selected: false }));
+  }
+  if (!activeWebTool?.trim()) return options;
+  const norm = normalizeOptionKey(activeWebTool);
+  const matchIdx = options.findIndex(
+    (opt) =>
+      opt.kind !== 'toggle' &&
+      (normalizeOptionKey(opt.name) === norm ||
+        (opt.id !== undefined && normalizeOptionKey(opt.id) === norm)),
+  );
+  if (matchIdx < 0) return options;
+  return options.map((opt, idx) =>
+    opt.kind === 'toggle' ? opt : { ...opt, selected: idx === matchIdx },
+  );
 }
 
 export function mergeBridgeModelState(
@@ -87,10 +112,52 @@ export function mergeBridgeModelState(
     );
   }
 
+  const prevMode = prev?.currentMode?.trim() || undefined;
+  const patchMode =
+    typeof patch.currentMode === 'string' && patch.currentMode.trim()
+      ? patch.currentMode.trim()
+      : undefined;
+  const currentMode = patchMode ?? prevMode;
+
+  let availableModes: BridgeModeOption[] | undefined;
+  if (Array.isArray(patch.availableModes) && patch.availableModes.length > 0) {
+    availableModes = patch.availableModes;
+  } else {
+    availableModes = prev?.availableModes;
+  }
+  if (currentMode && availableModes && availableModes.length > 0) {
+    availableModes = syncOptionSelection(availableModes, currentMode);
+  }
+
+  const clearedActiveWebTool =
+    typeof patch.activeWebTool === 'string' && patch.activeWebTool.trim() === '';
+  let activeWebTool: string | undefined;
+  if (typeof patch.activeWebTool === 'string') {
+    activeWebTool = patch.activeWebTool.trim() || undefined;
+  } else {
+    activeWebTool = prev?.activeWebTool?.trim() || undefined;
+  }
+
+  let availableWebTools: BridgeWebToolOption[] | undefined;
+  if (Array.isArray(patch.availableWebTools) && patch.availableWebTools.length > 0) {
+    availableWebTools = patch.availableWebTools;
+  } else {
+    availableWebTools = prev?.availableWebTools;
+  }
+  availableWebTools = syncWebToolSelection(
+    availableWebTools,
+    activeWebTool,
+    clearedActiveWebTool,
+  );
+
   return {
     ...(currentModel ? { currentModel } : {}),
     ...(availableModels !== undefined ? { availableModels } : {}),
     ...(currentThinkingLevel ? { currentThinkingLevel } : {}),
     ...(availableThinkingLevels !== undefined ? { availableThinkingLevels } : {}),
+    ...(currentMode ? { currentMode } : {}),
+    ...(availableModes !== undefined ? { availableModes } : {}),
+    ...(activeWebTool ? { activeWebTool } : {}),
+    ...(availableWebTools !== undefined ? { availableWebTools } : {}),
   };
 }

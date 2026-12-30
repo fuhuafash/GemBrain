@@ -1,12 +1,12 @@
 {
   "name": "@gemini-mcp/extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/response-markdown.test.mjs test/gemini-model-menu.test.mjs test/mcp-scanner.test.mjs"
+    "test": "node --test test/response-markdown.test.mjs test/gemini-model-menu.test.mjs test/mcp-scanner.test.mjs test/gemini-mode-tool-upload.test.mjs"
   },
   "dependencies": {
     "@gemini-mcp/shared": "*"

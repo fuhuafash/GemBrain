@@ -1,9 +1,11 @@
 import type {
   AggregatedTool,
   BridgeJobResult,
+  BridgeModeOption,
   BridgeModelOption,
   BridgeStatus,
   BridgeThinkingOption,
+  BridgeWebToolOption,
   ServerStatus,
   ToolCallRequest,
 } from './types.js';
@@ -42,6 +44,13 @@ export interface ReconnectResponse {
   status: StatusResponse;
 }
 
+export interface BridgeFileChunkResponse {
+  base64: string;
+  size: number;
+  offset: number;
+  eof: boolean;
+}
+
 export type ExtensionRequest =
   | { type: 'PROXY_HEALTH' }
   | { type: 'PROXY_STATUS' }
@@ -59,7 +68,18 @@ export type ExtensionRequest =
       availableModels?: BridgeModelOption[];
       currentThinkingLevel?: string;
       availableThinkingLevels?: BridgeThinkingOption[];
+      currentMode?: string;
+      availableModes?: BridgeModeOption[];
+      activeWebTool?: string;
+      availableWebTools?: BridgeWebToolOption[];
       timeoutMs?: number;
+    }
+  | {
+      type: 'BRIDGE_GET_FILE_CHUNK';
+      jobId: string;
+      fileId: string;
+      offset: number;
+      length: number;
     }
   | { type: 'BRIDGE_PROGRESS'; jobId: string; phase: string }
   | { type: 'BRIDGE_COMPLETE'; jobId: string; result: BridgeJobResult };

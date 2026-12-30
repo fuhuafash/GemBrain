@@ -1,8 +1,90 @@
-import type { ExtensionRequest, ExtensionResponse } from '@gemini-mcp/shared';
+import type {
+  BridgeFileChunkResponse,
+  ExtensionRequest,
+  ExtensionResponse,
+} from '@gemini-mcp/shared';
 import { getSettings } from './storage.js';
 
 const REQUEST_TIMEOUT_MS = 70000;
 const BRIDGE_POLL_TIMEOUT_MS = 30000;
+const FILE_CHUNK_TIMEOUT_MS = 30000;
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.byteLength === 0) return '';
+  const sliceSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i += sliceSize) {
+    const slice = bytes.subarray(i, Math.min(i + sliceSize, bytes.byteLength));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+async function proxyFetchFileChunk(
+  jobId: string,
+  fileId: string,
+  offset: number,
+  length: number,
+): Promise<ExtensionResponse<BridgeFileChunkResponse>> {
+  const settings = await getSettings();
+  const baseUrl = settings.proxyUrl.replace(/\/+$/, '');
+  const path = `/api/bridge/jobs/${encodeURIComponent(jobId)}/files/${encodeURIComponent(fileId)}?offset=${Math.max(0, Math.floor(offset))}&length=${Math.max(1, Math.floor(length))}`;
+  const headers: Record<string, string> = {};
+  if (settings.authToken.trim()) {
+    headers.Authorization = `Bearer ${settings.authToken.trim()}`;
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(FILE_CHUNK_TIMEOUT_MS),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        return {
+          ok: false,
+          error: '鉴权失败，请检查高级设置中的访问令牌',
+          status: res.status,
+        };
+      }
+      let errMsg = `请求失败 HTTP ${res.status}`;
+      try {
+        const parsed = (await res.json()) as { error?: unknown };
+        if (typeof parsed.error === 'string' && parsed.error.trim()) {
+          errMsg = parsed.error.trim();
+        }
+      } catch {
+        // Ignore non-JSON error body.
+      }
+      return { ok: false, error: errMsg, status: res.status };
+    }
+
+    const buf = await res.arrayBuffer();
+    const fileSize = Number(res.headers.get('X-File-Size') ?? String(buf.byteLength));
+    const fileOffset = Number(res.headers.get('X-File-Offset') ?? String(offset));
+    const eofHeader = res.headers.get('X-File-EOF');
+    const eof = eofHeader !== null ? eofHeader === '1' : fileOffset + buf.byteLength >= fileSize;
+
+    return {
+      ok: true,
+      data: {
+        base64: arrayBufferToBase64(buf),
+        size: Number.isFinite(fileSize) ? fileSize : buf.byteLength,
+        offset: Number.isFinite(fileOffset) ? fileOffset : offset,
+        eof,
+      },
+    };
+  } catch (err) {
+    console.debug('[GemBridge] File chunk fetch failed', baseUrl, path, err);
+    return {
+      ok: false,
+      error: '无法从本地服务拉取附件分片',
+    };
+  }
+}
 
 async function proxyFetch<T>(
   path: string,
@@ -97,10 +179,23 @@ async function handleRequest(request: ExtensionRequest): Promise<ExtensionRespon
           ...(request.availableThinkingLevels !== undefined
             ? { availableThinkingLevels: request.availableThinkingLevels }
             : {}),
+          ...(request.currentMode !== undefined ? { currentMode: request.currentMode } : {}),
+          ...(request.availableModes !== undefined ? { availableModes: request.availableModes } : {}),
+          ...(request.activeWebTool !== undefined ? { activeWebTool: request.activeWebTool } : {}),
+          ...(request.availableWebTools !== undefined
+            ? { availableWebTools: request.availableWebTools }
+            : {}),
           timeoutMs: request.timeoutMs ?? 20000,
         },
         timeoutMs: BRIDGE_POLL_TIMEOUT_MS,
       });
+    case 'BRIDGE_GET_FILE_CHUNK':
+      return proxyFetchFileChunk(
+        request.jobId,
+        request.fileId,
+        request.offset,
+        request.length,
+      );
     case 'BRIDGE_PROGRESS':
       return proxyFetch(`/api/bridge/jobs/${encodeURIComponent(request.jobId)}/progress`, {
         method: 'POST',
