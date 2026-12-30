@@ -125,6 +125,7 @@ sequenceDiagram
 | `GEMINI_MCP_PROXY_URL` | `mcp-stdio.ts` | `http://127.0.0.1:3006` | `mcp-stdio.js` 连接或自动拉起的 Proxy 地址 |
 | `GEMINI_MCP_PROXY_TOKEN` | `mcp-stdio.ts` | 无 | `mcp-stdio.js` 访问 Proxy 及自动拉起时透传 `--token` 的 Bearer 令牌 |
 | `GEMBRIDGE_NO_PAUSE` | `start-gemini-mcp.cmd` / `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本交互确认与 Windows 结束暂停（不影响 `cli.ts`） |
+| `GEMBRIDGE_NO_OPEN` | `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本自动在默认浏览器打开 `https://gemini.google.com`（等同 `--no-open`） |
 
 > 开启 Bearer 鉴权（`MCP_PROXY_TOKEN` 或 `--token`）后，除 `GET /health` 外全部 `/api/*` 与 `/mcp` 都会校验令牌：Chrome 扩展需在控制中心「访问令牌」中填入同一令牌，`mcp-stdio.js` 需配置 `GEMINI_MCP_PROXY_TOKEN`，直连 `/mcp` 的客户端需附带 `Authorization: Bearer <token>`。
 

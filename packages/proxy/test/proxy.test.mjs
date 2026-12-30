@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -12,6 +13,14 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { BridgeManager, McpManager, createProxyServer, loadMergedConfig } from '../dist/index.js';
+import {
+  GEMINI_WEB_URL,
+  buildBrowserOpenCommand,
+  maybeOpenGeminiWeb,
+  openInDefaultBrowser,
+  parseArgs as parseStartArgs,
+  waitForProxyReady,
+} from '../scripts/start-gemini-mcp.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const mockStdioPath = path.join(__dirname, 'mock-stdio-server.mjs');
@@ -969,4 +978,153 @@ test('BridgeManager.recordTab respects explicit empty thinking clear without clo
   await w1;
   await w2;
   bridge.close();
+});
+
+test('start-gemini-mcp.mjs builds cross-platform browser launch commands and handles open lifecycle', async () => {
+  assert.equal(parseStartArgs([], {}).noOpen, false);
+  assert.equal(parseStartArgs(['--no-open'], {}).noOpen, true);
+  assert.equal(parseStartArgs([], { GEMBRIDGE_NO_OPEN: '1' }).noOpen, true);
+
+  assert.deepEqual(
+    buildBrowserOpenCommand(GEMINI_WEB_URL, {
+      platform: 'win32',
+      env: { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+    }),
+    {
+      command: 'C:\\Windows\\System32\\cmd.exe',
+      args: ['/d', '/c', 'start', '', GEMINI_WEB_URL],
+    },
+  );
+  assert.deepEqual(buildBrowserOpenCommand(GEMINI_WEB_URL, { platform: 'darwin', env: {} }), {
+    command: 'open',
+    args: [GEMINI_WEB_URL],
+  });
+  assert.deepEqual(
+    buildBrowserOpenCommand(GEMINI_WEB_URL, { platform: 'linux', env: { DISPLAY: ':0' } }),
+    {
+      command: 'xdg-open',
+      args: [GEMINI_WEB_URL],
+    },
+  );
+  assert.equal(buildBrowserOpenCommand(GEMINI_WEB_URL, { platform: 'linux', env: {} }), null);
+  assert.deepEqual(
+    buildBrowserOpenCommand(GEMINI_WEB_URL, {
+      platform: 'linux',
+      env: { WSL_DISTRO_NAME: 'Ubuntu' },
+    }),
+    {
+      command: 'cmd.exe',
+      args: ['/d', '/c', 'start', '', GEMINI_WEB_URL],
+    },
+  );
+  assert.throws(() => buildBrowserOpenCommand('file:///etc/passwd', { platform: 'darwin', env: {} }), /Unsupported URL protocol/);
+
+  // Successful spawn calls unref() and resolves ok.
+  let unrefCalled = false;
+  let spawnedArgs = null;
+  const openOk = await openInDefaultBrowser(GEMINI_WEB_URL, {
+    platform: 'darwin',
+    env: {},
+    spawnImpl: (command, args, opts) => {
+      spawnedArgs = { command, args, opts };
+      const fakeChild = new EventEmitter();
+      fakeChild.unref = () => {
+        unrefCalled = true;
+      };
+      queueMicrotask(() => fakeChild.emit('spawn'));
+      return fakeChild;
+    },
+  });
+  assert.equal(openOk.ok, true);
+  assert.equal(unrefCalled, true);
+  assert.equal(spawnedArgs.command, 'open');
+  assert.deepEqual(spawnedArgs.args, [GEMINI_WEB_URL]);
+  assert.equal(spawnedArgs.opts.detached, true);
+  assert.equal(spawnedArgs.opts.windowsHide, true);
+
+  // Missing launcher resolves gracefully instead of throwing.
+  const openErr = await openInDefaultBrowser(GEMINI_WEB_URL, {
+    platform: 'linux',
+    env: { DISPLAY: ':0' },
+    spawnImpl: () => {
+      const fakeChild = new EventEmitter();
+      queueMicrotask(() => fakeChild.emit('error', new Error('spawn xdg-open ENOENT')));
+      return fakeChild;
+    },
+  });
+  assert.equal(openErr.ok, false);
+  assert.equal(openErr.skipped, false);
+  assert.match(openErr.reason, /ENOENT/);
+
+  // Headless Linux skips spawn cleanly.
+  let headlessSpawned = false;
+  const openHeadless = await openInDefaultBrowser(GEMINI_WEB_URL, {
+    platform: 'linux',
+    env: {},
+    spawnImpl: () => {
+      headlessSpawned = true;
+      return new EventEmitter();
+    },
+  });
+  assert.equal(headlessSpawned, false);
+  assert.equal(openHeadless.ok, false);
+  assert.equal(openHeadless.skipped, true);
+
+  // maybeOpenGeminiWeb respects --no-open and bridgeConnected.
+  const logs = [];
+  let openCalls = 0;
+  const mockOpen = async () => {
+    openCalls += 1;
+    return { ok: true, skipped: false };
+  };
+  const disabledRes = await maybeOpenGeminiWeb({
+    noOpen: true,
+    bridgeConnected: false,
+    openBrowser: mockOpen,
+    log: (msg) => logs.push(msg),
+  });
+  assert.equal(disabledRes.attempted, false);
+  assert.equal(openCalls, 0);
+
+  const connectedRes = await maybeOpenGeminiWeb({
+    noOpen: false,
+    bridgeConnected: true,
+    openBrowser: mockOpen,
+    log: (msg) => logs.push(msg),
+  });
+  assert.equal(connectedRes.attempted, false);
+  assert.equal(openCalls, 0);
+  assert.match(logs.join('\n'), /已在线/);
+
+  const openedRes = await maybeOpenGeminiWeb({
+    noOpen: false,
+    bridgeConnected: false,
+    openBrowser: mockOpen,
+    log: (msg) => logs.push(msg),
+  });
+  assert.equal(openedRes.attempted, true);
+  assert.equal(openedRes.ok, true);
+  assert.equal(openCalls, 1);
+
+  // waitForProxyReady polls until healthy and aborts early if child exited.
+  let attempts = 0;
+  const readyHealth = await waitForProxyReady('3095', {
+    timeoutMs: 500,
+    intervalMs: 10,
+    checkHealth: async () => {
+      attempts += 1;
+      return attempts >= 2 ? { version: '0.1.0', bridgeConnected: false } : null;
+    },
+  });
+  assert.deepEqual(readyHealth, { version: '0.1.0', bridgeConnected: false });
+
+  const exitedHealth = await waitForProxyReady('3095', {
+    child: { exitCode: 1, killed: false },
+    timeoutMs: 500,
+    intervalMs: 10,
+    checkHealth: async () => {
+      throw new Error('should not poll after child exit');
+    },
+  });
+  assert.equal(exitedHealth, null);
 });

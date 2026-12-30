@@ -35,22 +35,23 @@ npm install && npm run build
 ### 2️⃣ 安装并启动
 
 ```bash
-# Windows：双击 start-gemini-mcp.cmd
+# Windows
+start-gemini-mcp.cmd
 # macOS / Linux
 ./start-gemini-mcp.sh
 ```
 
-脚本会先检查反重力插件注册和本地 dist 是否最新，过期时询问是否更新，然后再启动 Proxy。
+脚本会先检查反重力插件注册和本地 dist 是否最新，过期时询问是否更新，再启动 Proxy 并自动用系统默认浏览器打开 Gemini 网页端
 
-> - 仅安装反重力插件：`npm run setup:antigravity`
-> - 卸载插件：`npm run uninstall:antigravity`
-> - 仅注册 MCP 工具，不装外置大脑规则：`npm run setup:antigravity -- --legacy-mcp`
+> 仅安装反重力插件：`npm run setup:antigravity`  
+> 卸载插件：`npm run uninstall:antigravity`  
+> 仅注册 MCP 工具，不装外置大脑规则：`npm run setup:antigravity -- --legacy-mcp`
 
 ### 3️⃣ 加载 Chrome 扩展
 
 1. 打开 `chrome://extensions/` 并开启右上角 **开发者模式**
 2. 点击 **加载已解压的扩展程序**，选择本仓库的 `packages/extension/dist`
-3. 打开 [https://gemini.google.com](https://gemini.google.com) 并保持登录标签页开启
+3. 打开或刷新 [https://gemini.google.com](https://gemini.google.com) 并保持登录标签页开启
 
 右下角出现绿点毛玻璃 **GemBridge** 胶囊即表示就绪。
 
@@ -67,9 +68,8 @@ npm install && npm run build
 - **隐私红线**：规则禁止将 `.env`、API Key、Token、密码或私钥发往网页版，且所有建议均需在本地核实测试。
 
 > [!TIP]
-> **使用示例**
-> - **自动触发**：帮我给这个项目加个导出功能并整理目录
-> - **手动触发**：让外置大脑帮我检查一下这个方案有没有坑
+> **自动触发**：帮我给这个项目加个导出功能并整理目录  
+> **手动触发**：让外置大脑帮我检查一下这个方案有没有坑
 
 ## 📂 目录结构
 
@@ -81,8 +81,8 @@ GemBridge/
 │   ├── proxy/                   本地 MCP Proxy / Bridge / stdio 入口 / scripts 安装脚本
 │   └── extension/               Chrome MV3 扩展（灵动胶囊 / 控制中心 / scripts 打包脚本）
 ├── docs/                        工程文档（架构 / 扩展指南 / 测试与发布）
-├── start-gemini-mcp.cmd         Windows 日常入口：检查注册后启动 Proxy
-├── start-gemini-mcp.sh          macOS / Linux 日常入口：检查注册后启动 Proxy
+├── start-gemini-mcp.cmd         Windows 日常入口：检查注册、启动 Proxy 并打开 Gemini
+├── start-gemini-mcp.sh          macOS / Linux 日常入口：检查注册、启动 Proxy 并打开 Gemini
 ├── start-gemini-mcp-silent.vbs  可选：Windows 静默后台启动
 ├── config.example.json          外部 MCP 配置示例
 └── .github/workflows/ci.yml     GitHub Actions CI
