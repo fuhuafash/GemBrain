@@ -1,12 +1,12 @@
 # 测试与发布检查指南
 
-本文档汇总 GemBrain 的自动化测试范围、真实浏览器冒烟清单与开源发布检查项。
+自动化测试范围、真实浏览器冒烟清单与开源发布检查项。
 
 ## 1. 自动化验证命令
 
 `.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上使用 Node.js 22 执行 `npm ci`、`npm run build`、`npm run typecheck` 与 `npm test`，并分别用临时目录跑启动脚本冒烟测试。另有独立任务在 `ubuntu-latest` 上按 git blob / `.gitattributes` 校验启动脚本编码、换行与可执行位，避免 `core.autocrlf` 干扰。
 
-每次修改代码后，在仓库根目录执行：
+修改代码后，在仓库根目录执行：
 
 ```powershell
 npm run build

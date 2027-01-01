@@ -1,6 +1,6 @@
 # GemBrain 架构说明
 
-本文档说明 **GemBrain** 的模块边界、双主链路数据流、HTTP/MCP 接口契约与配置同步策略。
+模块边界、双主链路数据流、HTTP/MCP 接口契约与配置同步策略。
 
 ## 1. 模块与依赖边界
 
@@ -53,7 +53,7 @@ sequenceDiagram
     Stdio-->>AGY: MCP 工具响应
 ```
 
-> 说明：上图展示默认的 `mcp-stdio.js` 自动拉起路径；若采用直连 HTTP `/mcp` 模式，Antigravity 直接向无状态 `/mcp` 端点发起请求，跳过 `mcp-stdio.js` 进程。
+> 上图是默认的 `mcp-stdio.js` 自动拉起路径。直连 HTTP `/mcp` 时，Antigravity 直接向无状态 `/mcp` 端点发起请求，跳过 `mcp-stdio.js` 进程。
 
 ### 2.2 Gemini 网页调用本地/远程 MCP 工具
 
@@ -97,7 +97,11 @@ sequenceDiagram
 | `POST` | `/api/bridge/models` | 可选 Bearer | 入队 `list_models` 任务，实时读取网页端可用模型、思考等级、对话/任务模式与 `+` 菜单网页工具 |
 | `POST` | `/api/bridge/new-chat` | 可选 Bearer | 入队新建对话任务 |
 
-向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel`、`availableThinkingLevels`、`currentMode`、`availableModes`、`activeWebTool` 与 `availableWebTools`）、`gemini_web_ask`（支持可选 `model`、`thinkingLevel`、`mode`、`webTool` 与 `files` 本地附件路径数组；模型/思考等级/模式/网页工具不可用时均附带 `[GemBrain]` 提示优雅降级）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
+向反重力暴露的 3 个 MCP 工具：
+
+- `gemini_web_status`：支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel`、`availableThinkingLevels`、`currentMode`、`availableModes`、`activeWebTool` 与 `availableWebTools`
+- `gemini_web_ask`：支持可选 `model`、`thinkingLevel`、`mode`、`webTool` 与 `files` 本地附件路径数组；模型/思考等级/模式/网页工具不可用时均附带 `[GemBrain]` 提示优雅降级
+- `gemini_web_new_chat`：定义位于 `packages/proxy/src/mcp-bridge-server.ts`
 
 ## 4. 配置自动同步与防自递归
 

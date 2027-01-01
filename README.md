@@ -24,7 +24,7 @@ GemBrain 把已登录的 Gemini 网页版接到 Antigravity，提升 Antigravity
 - **🎛️ 模型、思考等级与模式自动同步**：对齐当前模型与思考强度，并按任务复杂度在「对话 / 任务」模式间自动分流
 - **🧰 网页原生能力联动**：按需调用深度调研、Canvas、联网搜索与多媒体生成，省下本地额度
 - **💸 零额外 API 费用**：使用浏览器内 Gemini 网页版额度
-- **⚡ 轻量免折腾**：扩展零前端框架依赖，脚本一键部署
+- **⚡ 轻量**：扩展零前端框架依赖，脚本一键部署
 
 ## 🚀 快速开始
 
@@ -43,7 +43,7 @@ start-gemini-mcp.cmd
 ./start-gemini-mcp.sh
 ```
 
-脚本会先检查反重力插件注册和本地 dist 是否最新，过期时询问是否更新，再启动 Proxy 并自动用系统默认浏览器打开 Gemini 网页端
+脚本会先检查反重力插件注册和本地 dist 是否最新，过期时询问是否更新，再启动 Proxy 并自动用系统默认浏览器打开 Gemini 网页端。
 
 > 仅安装反重力插件：`npm run setup:antigravity`  
 > 卸载插件：`npm run uninstall:antigravity`  
@@ -59,11 +59,9 @@ start-gemini-mcp.cmd
 
 ## 🔌 Cursor / Claude Code / Windsurf 接入
 
-标准 MCP 客户端可通过 `gemini-web` 调用 Gemini 网页版。推荐使用 **stdio**：客户端启动 `packages/proxy/dist/mcp-stdio.js`，本地 Proxy 未运行时会自动拉起。也可在 Proxy 已启动后直连 HTTP `/mcp`。
+标准 MCP 客户端可通过 `gemini-web` 调用 Gemini 网页版。推荐 stdio：客户端启动 `packages/proxy/dist/mcp-stdio.js`，本地 Proxy 未运行时会自动拉起。也可在 Proxy 已启动后直连 HTTP `/mcp`。
 
 ### 前置条件
-
-接入前请先完成：
 
 1. 在仓库根目录执行 `npm install && npm run build`
 2. 在 `chrome://extensions/` 加载已解压扩展 `packages/extension/dist`
@@ -73,11 +71,7 @@ start-gemini-mcp.cmd
 
 ### 推荐：stdio（`mcp-stdio.js` 自动启动本地 Proxy）
 
-`mcp-stdio.js` 默认连接 `http://127.0.0.1:3006`（可用 `GEMINI_MCP_PROXY_URL` 覆盖）。若已用 `MCP_PROXY_TOKEN` 或 `--token` 开启 Bearer 鉴权，请在客户端环境变量中设置相同的 `GEMINI_MCP_PROXY_TOKEN`。
-
-#### Cursor
-
-写入项目级 `.cursor/mcp.json` 或全局 `~/.cursor/mcp.json`：
+`mcp-stdio.js` 默认连接 `http://127.0.0.1:3006`（可用 `GEMINI_MCP_PROXY_URL` 覆盖）。若已用 `MCP_PROXY_TOKEN` 或 `--token` 开启 Bearer 鉴权，在客户端环境变量中设置相同的 `GEMINI_MCP_PROXY_TOKEN`。
 
 ```json
 {
@@ -93,52 +87,25 @@ start-gemini-mcp.cmd
 }
 ```
 
+#### Cursor
+
+写入项目级 `.cursor/mcp.json` 或全局 `~/.cursor/mcp.json`。
+
 #### Claude Code
+
+项目根目录写入 `.mcp.json`，并在上述 JSON 中增加 `"type": "stdio"`。或执行：
 
 ```bash
 claude mcp add --transport stdio --env GEMINI_MCP_PROXY_URL=http://127.0.0.1:3006 gemini-web -- node /absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js
 ```
 
-或在项目根目录写入 `.mcp.json`：
-
-```json
-{
-  "mcpServers": {
-    "gemini-web": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["/absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js"],
-      "env": {
-        "GEMINI_MCP_PROXY_URL": "http://127.0.0.1:3006"
-      }
-    }
-  }
-}
-```
-
 #### Windsurf
 
-写入 `~/.codeium/windsurf/mcp_config.json`：
-
-```json
-{
-  "mcpServers": {
-    "gemini-web": {
-      "command": "node",
-      "args": ["/absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js"],
-      "env": {
-        "GEMINI_MCP_PROXY_URL": "http://127.0.0.1:3006"
-      }
-    }
-  }
-}
-```
-
-保存后在 Cascade 的 MCP 面板点击刷新。
+写入 `~/.codeium/windsurf/mcp_config.json`。保存后在 Cascade 的 MCP 面板点击刷新。
 
 ### 备选：直连 HTTP `/mcp`
 
-此方式需要 Proxy **已经在运行**。可在仓库根目录执行 `npm run start:proxy`（默认 `http://127.0.0.1:3006`）。`/mcp` 为无状态 Streamable HTTP 端点，仅接受 `POST`。
+Proxy 需已运行：仓库根目录执行 `npm run start:proxy`（默认 `http://127.0.0.1:3006`）。`/mcp` 为无状态 Streamable HTTP 端点，仅接受 `POST`。
 
 ```json
 {
@@ -150,15 +117,13 @@ claude mcp add --transport stdio --env GEMINI_MCP_PROXY_URL=http://127.0.0.1:300
 }
 ```
 
-Claude Code 的 `.mcp.json` 需同时写明 `"type": "http"`，也可用命令添加：
+Claude Code 的 `.mcp.json` 需写 `"type": "http"`，或执行：
 
 ```bash
 claude mcp add --transport http gemini-web http://127.0.0.1:3006/mcp
 ```
 
-Windsurf 可使用 `url` 或 `serverUrl`，地址同样为 `http://127.0.0.1:3006/mcp`。
-
-若已开启 Bearer 鉴权，请附加请求头 `Authorization: Bearer <token>`。Claude Code 可用 `--header "Authorization: Bearer <token>"`。
+Windsurf 可用 `url` 或 `serverUrl`，地址同为 `http://127.0.0.1:3006/mcp`。开启 Bearer 鉴权时附加 `Authorization: Bearer <token>`；Claude Code 可用 `--header "Authorization: Bearer <token>"`。
 
 接入成功后，客户端可调用 `gemini_web_status`、`gemini_web_ask` 与 `gemini_web_new_chat`。
 
@@ -203,8 +168,6 @@ GemBrain/
 ├── config.example.json          外部 MCP 配置示例
 └── .github/workflows/ci.yml     GitHub Actions CI
 ```
-
-
 
 ## 🤝 参与贡献
 
