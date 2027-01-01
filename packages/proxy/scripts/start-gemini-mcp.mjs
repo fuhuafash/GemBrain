@@ -25,7 +25,7 @@ export function parseArgs(argv, env = process.env) {
   let mode = 'stdio';
   let yes = false;
   let noStart = false;
-  let noOpen = env.GEMBRIDGE_NO_OPEN === '1';
+  let noOpen = env.GEMBRAIN_NO_OPEN === '1';
   let checkOnly = false;
 
   for (let i = 0; i < argv.length; i++) {
@@ -196,11 +196,11 @@ export async function maybeOpenGeminiWeb({
     return { attempted: false, ok: false, skipped: true, reason: 'disabled' };
   }
   if (bridgeConnected) {
-    log('[GemBridge] Gemini 网页端已在线，跳过自动打开浏览器。');
+    log('[GemBrain] Gemini 网页端已在线，跳过自动打开浏览器。');
     return { attempted: false, ok: true, skipped: true, reason: 'already_connected' };
   }
 
-  log(`[GemBridge] 正在使用系统默认浏览器打开 Gemini 网页端：${url}`);
+  log(`[GemBrain] 正在使用系统默认浏览器打开 Gemini 网页端：${url}`);
   const result = await openBrowser(url);
   if (!result.ok) {
     if (result.skipped) {
@@ -252,7 +252,7 @@ export async function waitForProxyReady(
 }
 
 function runNpmBuild() {
-  console.log('[GemBridge] Building project...');
+  console.log('[GemBrain] Building project...');
   const result =
     process.platform === 'win32'
       ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'npm run build'], {
@@ -277,7 +277,7 @@ function runSetup(args) {
 }
 
 function askYesNo(question, defaultYes = false) {
-  if (!process.stdin.isTTY || process.env.GEMBRIDGE_NO_PAUSE === '1') {
+  if (!process.stdin.isTTY || process.env.GEMBRAIN_NO_PAUSE === '1') {
     return Promise.resolve(false);
   }
 
@@ -399,7 +399,7 @@ async function main() {
 
   const runningProxy = await getRunningProxyHealth(opts.port);
   if (runningProxy) {
-    console.log(`[GemBridge] Proxy already running at http://127.0.0.1:${opts.port}`);
+    console.log(`[GemBrain] Proxy already running at http://127.0.0.1:${opts.port}`);
     const repoVersion = getRepoVersion();
     if (runningProxy.version && runningProxy.version !== repoVersion) {
       console.log(
@@ -409,7 +409,7 @@ async function main() {
       console.log('[警告] 已重新构建本地 dist，但当前运行的 Proxy 仍使用旧代码，请重启该进程以生效。');
     }
     if (updatedPlugin) {
-      console.log('[GemBridge] 如刚更新了插件，请重启反重力或刷新 Plugins / MCP 列表。');
+      console.log('[GemBrain] 如刚更新了插件，请重启反重力或刷新 Plugins / MCP 列表。');
     }
     await maybeOpenGeminiWeb({
       noOpen: opts.noOpen,
@@ -422,7 +422,7 @@ async function main() {
     throw new Error('packages/proxy/dist/cli.js is missing after build.');
   }
 
-  console.log(`[GemBridge] Starting local proxy on http://127.0.0.1:${opts.port} ...`);
+  console.log(`[GemBrain] Starting local proxy on http://127.0.0.1:${opts.port} ...`);
   const child = spawn(process.execPath, [cliPath, '--watch', '--port', opts.port], {
     cwd: repoRoot,
     stdio: 'inherit',

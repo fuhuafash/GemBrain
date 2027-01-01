@@ -1,4 +1,4 @@
-# Contributing to GemBridge
+# Contributing to GemBrain
 
 Thanks for your interest in contributing! This project stays intentionally lean and dependency-light:
 

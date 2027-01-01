@@ -366,8 +366,8 @@ test('Antigravity MCP client calls Gemini Web via /mcp and extension long-poll b
       },
     });
     assert.equal(askCall.isError, undefined);
-    assert.match(askCall.content[0].text, /\[GemBridge\] test fallback notice/);
-    assert.match(askCall.content[0].text, /\[GemBridge\] 思考等级提示：请求思考等级「xhigh」不可用/);
+    assert.match(askCall.content[0].text, /\[GemBrain\] test fallback notice/);
+    assert.match(askCall.content[0].text, /\[GemBrain\] 思考等级提示：请求思考等级「xhigh」不可用/);
     assert.match(askCall.content[0].text, /Looks great/);
 
     await pollPromise;
@@ -484,7 +484,7 @@ test('setup-antigravity.mjs installs and uninstalls native Antigravity plugin cl
     }
 
     const pluginManifest = JSON.parse(fs.readFileSync(path.join(targetDir, 'plugin.json'), 'utf-8'));
-    assert.equal(pluginManifest.displayName, 'GemBridge');
+    assert.equal(pluginManifest.displayName, 'GemBrain');
     assert.ok(Array.isArray(pluginManifest.suggestedPrompts) && pluginManifest.suggestedPrompts.length === 3);
 
     // Reinstall updates files in-place without deleting targetDir (avoids Windows EPERM when watched).
@@ -612,7 +612,7 @@ test('start-gemini-mcp.mjs installs plugin with --no-start --yes and passes --ch
       [startScriptPath, '--target', targetDir, '--mode', 'stdio', '--port', '3095', '--no-start', '--yes'],
       {
         encoding: 'utf-8',
-        env: { ...process.env, GEMBRIDGE_NO_PAUSE: '1' },
+        env: { ...process.env, GEMBRAIN_NO_PAUSE: '1' },
       },
     );
     assert.equal(installRes.status, 0, installRes.stderr || installRes.stdout);
@@ -1012,7 +1012,7 @@ test('BridgeManager.recordTab respects explicit empty thinking clear without clo
 test('start-gemini-mcp.mjs builds cross-platform browser launch commands and handles open lifecycle', async () => {
   assert.equal(parseStartArgs([], {}).noOpen, false);
   assert.equal(parseStartArgs(['--no-open'], {}).noOpen, true);
-  assert.equal(parseStartArgs([], { GEMBRIDGE_NO_OPEN: '1' }).noOpen, true);
+  assert.equal(parseStartArgs([], { GEMBRAIN_NO_OPEN: '1' }).noOpen, true);
 
   assert.deepEqual(
     buildBrowserOpenCommand(GEMINI_WEB_URL, {
@@ -1159,11 +1159,11 @@ test('start-gemini-mcp.mjs builds cross-platform browser launch commands and han
 });
 
 test('BridgeManager & /mcp support mode, webTool, and chunked staged file transfer with auth & cleanup', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-files-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembrain-files-test-'));
   const binPath = path.join(tmpDir, 'sample.png');
   const txtPath = path.join(tmpDir, 'notes.md');
   const binContent = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  const txtContent = Buffer.from('# Design\nHello GemBridge!\n', 'utf-8');
+  const txtContent = Buffer.from('# Design\nHello GemBrain!\n', 'utf-8');
   fs.writeFileSync(binPath, binContent);
   fs.writeFileSync(txtPath, txtContent);
 
@@ -1284,7 +1284,7 @@ test('BridgeManager & /mcp support mode, webTool, and chunked staged file transf
 
     assert.equal(askRes.isError, undefined);
     const replyText = askRes.content[0].text;
-    assert.match(replyText, /\[GemBridge\] 模式提示：已自动切换到任务模式/);
+    assert.match(replyText, /\[GemBrain\] 模式提示：已自动切换到任务模式/);
     assert.match(replyText, /Analyzed both attachments in task mode\./);
 
     assert.deepEqual(fetchedBuffers.get('sample.png'), binContent);
@@ -1319,7 +1319,7 @@ test('BridgeManager & /mcp support mode, webTool, and chunked staged file transf
 });
 
 test('BridgeManager.enqueueAsk validates file existence, regular file type, count, and size limits', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-limit-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembrain-limit-test-'));
   const small1 = path.join(tmpDir, 'a.txt');
   const small2 = path.join(tmpDir, 'b.txt');
   const small3 = path.join(tmpDir, 'c.txt');

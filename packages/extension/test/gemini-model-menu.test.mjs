@@ -16,7 +16,7 @@ let menuMod;
 let domUtilsMod;
 
 before(async () => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-menu-test-'));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembrain-menu-test-'));
   const menuOut = path.join(tempDir, 'gemini-model-menu.mjs');
   const domUtilsOut = path.join(tempDir, 'dom-utils.mjs');
   await Promise.all([

@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:4F46E5,50:007AFF,100:06B6D4&height=200&section=header&text=GemBridge&fontSize=48&fontColor=ffffff&fontAlignY=38&desc=Antigravity%20%E5%A4%96%E7%BD%AE%E5%A4%A7%E8%84%91%E6%A1%A5%E6%8E%A5%E5%99%A8&descAlignY=60&descSize=17" width="100%" alt="GemBridge" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:4F46E5,50:007AFF,100:06B6D4&height=200&section=header&text=GemBrain&fontSize=48&fontColor=ffffff&fontAlignY=38&desc=Antigravity%20%E5%A4%96%E7%BD%AE%E5%A4%A7%E8%84%91%E6%A1%A5%E6%8E%A5%E5%99%A8&descAlignY=60&descSize=17" width="100%" alt="GemBrain" />
 
 **让 Gemini 网页版成为 Antigravity 的外置大脑**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/fuhuafash/GemBridge/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/fuhuafash/GemBridge/actions)
-[![Stars](https://img.shields.io/github/stars/fuhuafash/GemBridge?style=for-the-badge&logo=github&color=F59E0B&label=Stars)](https://github.com/fuhuafash/GemBridge/stargazers)
-[![最近提交](https://img.shields.io/github/last-commit/fuhuafash/GemBridge?style=for-the-badge&logo=git&color=10B981&label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4)](https://github.com/fuhuafash/GemBridge/commits/main)
-[![许可证](https://img.shields.io/github/license/fuhuafash/GemBridge?style=for-the-badge&color=4F46E5&label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/fuhuafash/GemBrain/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/fuhuafash/GemBrain/actions)
+[![Stars](https://img.shields.io/github/stars/fuhuafash/GemBrain?style=for-the-badge&logo=github&color=F59E0B&label=Stars)](https://github.com/fuhuafash/GemBrain/stargazers)
+[![最近提交](https://img.shields.io/github/last-commit/fuhuafash/GemBrain?style=for-the-badge&logo=git&color=10B981&label=%E6%9C%80%E8%BF%91%E6%8F%90%E4%BA%A4)](https://github.com/fuhuafash/GemBrain/commits/main)
+[![许可证](https://img.shields.io/github/license/fuhuafash/GemBrain?style=for-the-badge&color=4F46E5&label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](LICENSE)
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Node.js](https://img.shields.io/badge/Node.js-22+-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
@@ -16,7 +16,7 @@
 
 </div>
 
-GemBridge 把已登录的 Gemini 网页版接到 Antigravity，提升 Antigravity 工作质量。
+GemBrain 把已登录的 Gemini 网页版接到 Antigravity，提升 Antigravity 工作质量。
 
 ## ✨ 特性
 
@@ -55,7 +55,7 @@ start-gemini-mcp.cmd
 2. 点击 **加载已解压的扩展程序**，选择本仓库的 `packages/extension/dist`
 3. 打开或刷新 [https://gemini.google.com](https://gemini.google.com) 并保持登录标签页开启
 
-右下角出现绿点毛玻璃 **GemBridge** 胶囊即表示就绪。
+右下角出现绿点毛玻璃 **GemBrain** 胶囊即表示就绪。
 
 ## 🧠 外置大脑工具与触发策略
 
@@ -85,7 +85,7 @@ start-gemini-mcp.cmd
 ## 📂 目录结构
 
 ```text
-GemBridge/
+GemBrain/
 ├── plugin/gemini-web-advisor/   反重力原生插件（manifest / rules/AGENTS.md / 提问技能）
 ├── packages/
 │   ├── shared/                  零运行时依赖（类型契约 / 协议解析）

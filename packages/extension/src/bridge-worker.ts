@@ -227,7 +227,7 @@ export class BridgeWorker {
       const partial = this.options.adapter.extractResponseMarkdown(fallbackEl);
       if (partial) return partial;
     }
-    console.warn('[GemBridge] Reply timeout', {
+    console.warn('[GemBrain] Reply timeout', {
       responses: finalResponses.length,
       streaming: this.options.adapter.isStreaming(),
       targetConnected: Boolean(targetEl?.isConnected),

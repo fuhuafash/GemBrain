@@ -43,7 +43,7 @@ async function startProxyAndWait(): Promise<void> {
   const parsed = new URL(proxyUrl);
   const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
   if (!isLocal) {
-    throw new Error(`Remote GemBridge Proxy is unreachable: ${proxyUrl}`);
+    throw new Error(`Remote GemBrain Proxy is unreachable: ${proxyUrl}`);
   }
 
   const cliPath = path.join(__dirname, 'cli.js');
@@ -68,7 +68,7 @@ async function startProxyAndWait(): Promise<void> {
     await new Promise((r) => setTimeout(r, 250));
     if (await isProxyHealthy()) return;
   }
-  throw new Error(`Timed out waiting for GemBridge Proxy to start at ${proxyUrl}`);
+  throw new Error(`Timed out waiting for GemBrain Proxy to start at ${proxyUrl}`);
 }
 
 async function ensureProxyRunning(): Promise<void> {

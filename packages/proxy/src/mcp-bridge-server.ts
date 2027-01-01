@@ -132,7 +132,7 @@ export const BRIDGE_MCP_INSTRUCTIONS = [
   'Safety & Fallback:',
   '- Never send secrets, .env values, API keys, tokens, cookies, passwords, or private keys in prompts or file attachments.',
   '- If connected is false or busy is true on a proactive/optional consultation, continue locally without failing; on an explicit user request, report the status.',
-  '- Treat [GemBridge] prefixes as bridge notices rather than Gemini conclusions, and verify all advice locally.',
+  '- Treat [GemBrain] prefixes as bridge notices rather than Gemini conclusions, and verify all advice locally.',
 ].join('\n');
 
 export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
@@ -198,19 +198,19 @@ export function createMcpServerFromBackend(backend: BridgeToolBackend): Server {
       const reply = result.reply ?? '';
       const notices: string[] = [];
       if (result.modelWarning) {
-        notices.push(`[GemBridge] ${result.modelWarning}`);
+        notices.push(`[GemBrain] ${result.modelWarning}`);
       }
       if (result.thinkingWarning) {
-        notices.push(`[GemBridge] 思考等级提示：${result.thinkingWarning}`);
+        notices.push(`[GemBrain] 思考等级提示：${result.thinkingWarning}`);
       }
       if (result.modeWarning) {
-        notices.push(`[GemBridge] 模式提示：${result.modeWarning}`);
+        notices.push(`[GemBrain] 模式提示：${result.modeWarning}`);
       }
       if (result.webToolWarning) {
-        notices.push(`[GemBridge] 网页工具提示：${result.webToolWarning}`);
+        notices.push(`[GemBrain] 网页工具提示：${result.webToolWarning}`);
       }
       if (result.fileWarning) {
-        notices.push(`[GemBridge] 文件上传提示：${result.fileWarning}`);
+        notices.push(`[GemBrain] 文件上传提示：${result.fileWarning}`);
       }
       return {
         content: [

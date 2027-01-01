@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "GemBridge",
+  "name": "GemBrain",
   "version": "0.1.1",
   "description": "Connect Gemini Web to local MCP servers via a lightweight local proxy.",
   "icons": {
@@ -27,7 +27,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "GemBridge",
+    "default_title": "GemBrain",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

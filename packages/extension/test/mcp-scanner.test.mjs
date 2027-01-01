@@ -16,7 +16,7 @@ let mod;
 let markdownMod;
 
 before(async () => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-scanner-test-'));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembrain-scanner-test-'));
   const outfile = path.join(tempDir, 'mcp-scanner.mjs');
   const markdownOutfile = path.join(tempDir, 'response-markdown.mjs');
   await Promise.all([

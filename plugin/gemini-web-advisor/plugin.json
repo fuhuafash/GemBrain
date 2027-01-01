@@ -1,6 +1,6 @@
 {
   "name": "gemini-web-advisor",
-  "displayName": "GemBridge",
+  "displayName": "GemBrain",
   "version": "0.1.1",
   "description": "Cross-model reviewer and planning partner powered by your logged-in Gemini Web tab via local MCP bridge.",
   "suggestedPrompts": [
@@ -9,6 +9,6 @@
     "Inspect this screenshot or PDF with Gemini Web and summarize concrete issues"
   ],
   "author": "fuhuafash",
-  "homepage": "https://github.com/fuhuafash/GemBridge",
-  "repository": "https://github.com/fuhuafash/GemBridge"
+  "homepage": "https://github.com/fuhuafash/GemBrain",
+  "repository": "https://github.com/fuhuafash/GemBrain"
 }

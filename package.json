@@ -1,10 +1,10 @@
 {
-  "name": "gembridge",
+  "name": "gembrain",
   "version": "0.1.1",
   "private": true,
   "license": "MIT",
-  "homepage": "https://github.com/fuhuafash/GemBridge",
-  "repository": "https://github.com/fuhuafash/GemBridge.git",
+  "homepage": "https://github.com/fuhuafash/GemBrain",
+  "repository": "https://github.com/fuhuafash/GemBrain.git",
   "description": "Use Gemini Web as an automatic senior advisor & MCP tool bridge for Antigravity, with an Apple HIG Chrome MV3 extension and zero-dependency local proxy.",
   "keywords": [
     "gemini",

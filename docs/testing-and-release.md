@@ -1,6 +1,6 @@
 # 测试与发布检查指南
 
-本文档汇总 GemBridge 的自动化测试范围、真实浏览器冒烟清单与开源发布检查项。
+本文档汇总 GemBrain 的自动化测试范围、真实浏览器冒烟清单与开源发布检查项。
 
 ## 1. 自动化验证命令
 
@@ -27,7 +27,7 @@ npm test
     - `setup-antigravity.mjs` 原生插件安装/卸载、`rules/AGENTS.md` 瘦身守卫、`SKILL.md` frontmatter/步骤结构及 `plugin.json` 元数据检查
     - `setup-antigravity.mjs --check` 识别未安装、版本过期与更新后的最新状态
     - `start-gemini-mcp.mjs` 参数校验、只读 `--check` 与 `--no-start --yes` 安装流程
-    - `start-gemini-mcp.mjs` 跨平台默认浏览器拉起命令构建、`--no-open` / `GEMBRIDGE_NO_OPEN`、已在线跳过与 Proxy 就绪等待逻辑
+    - `start-gemini-mcp.mjs` 跨平台默认浏览器拉起命令构建、`--no-open` / `GEMBRAIN_NO_OPEN`、已在线跳过与 Proxy 就绪等待逻辑
     - `setup-antigravity.mjs --legacy-mcp` 合并与 `.bak` 备份
     - `BridgeManager` 取消过期 poll waiter、同 `tabId` 去重与活跃任务标签页保活
     - `McpManager` 超时 `stdio` 子进程干净回收无挂起
@@ -49,8 +49,8 @@ npm test
 改动 `start-gemini-mcp.cmd`、`start-gemini-mcp.sh`、`setup-antigravity.mjs` 或 `start-gemini-mcp.mjs` 后，用真实入口脚本验证：
 
 ```powershell
-$env:GEMBRIDGE_NO_PAUSE = '1'
-$tmp = Join-Path $env:TEMP 'gembridge-cmd-test'
+$env:GEMBRAIN_NO_PAUSE = '1'
+$tmp = Join-Path $env:TEMP 'gembrain-cmd-test'
 cmd.exe /c "start-gemini-mcp.cmd --target `"$tmp`" --no-start --yes"
 Remove-Item -Recurse -Force $tmp
 ```
@@ -68,10 +68,10 @@ rm -rf "$tmp"
 自动化测试无法覆盖真实登录后的 Gemini Web DOM，涉及 `extension` 改动时建议在浏览器核对：
 
 1. 在 `chrome://extensions/` 重新加载 `packages/extension/dist`，刷新 `https://gemini.google.com`。
-2. 确认右下角出现 **GemBridge** 灵动胶囊，Proxy 启动后圆点变绿。
+2. 确认右下角出现 **GemBrain** 灵动胶囊，Proxy 启动后圆点变绿。
 3. 在 Gemini 网页切换浅色/深色主题，确认胶囊、控制中心和工具执行条同步跟随。
 4. 从反重力调用 `gemini_web_status({ refreshModels: true })`，确认返回 `currentModel`、`availableModels`、`currentThinkingLevel` 与 `availableThinkingLevels`，且双层菜单自动收起不遮挡输入框。
-5. 调用 `gemini_web_ask` 验证思考强度同步：对齐档位（示例：`thinkingLevel: "high"` 对应页面 `高`）无告警且面板徽标与当前选中态一致（如 `Neon (高)`，以当前账号实际模型名为准）；不支持的更高档位（示例：`xhigh`）自动降级到最接近的可用档并附 `[GemBridge] 思考等级提示`；传 `max` 或在 Orchestrator 模式下自动选最高可用档且无降级告警；无思考等级选项的模型跳过不报错。
+5. 调用 `gemini_web_ask` 验证思考强度同步：对齐档位（示例：`thinkingLevel: "high"` 对应页面 `高`）无告警且面板徽标与当前选中态一致（如 `Neon (高)`，以当前账号实际模型名为准）；不支持的更高档位（示例：`xhigh`）自动降级到最接近的可用档并附 `[GemBrain] 思考等级提示`；传 `max` 或在 Orchestrator 模式下自动选最高可用档且无降级告警；无思考等级选项的模型跳过不报错。
 6. 使用 Thinking 模型时确认返回结果不含 `<model-thoughts>` 思考过程，且 Markdown 表格与代码块完整。
 7. 在输入框输入草稿（或挂载未发送附件）后触发 `gemini_web_ask(newChat: false)`，确认草稿与附件均未被覆盖并返回友好错误。
 8. 在左侧栏切换到包含 `mcp-call` 的历史对话，确认不会自动重放工具调用。

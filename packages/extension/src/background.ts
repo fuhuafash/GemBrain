@@ -78,7 +78,7 @@ async function proxyFetchFileChunk(
       },
     };
   } catch (err) {
-    console.debug('[GemBridge] File chunk fetch failed', baseUrl, path, err);
+    console.debug('[GemBrain] File chunk fetch failed', baseUrl, path, err);
     return {
       ok: false,
       error: '无法从本地服务拉取附件分片',
@@ -137,7 +137,7 @@ async function proxyFetch<T>(
 
     return { ok: true, data: parsed as T };
   } catch (err) {
-    console.debug('[GemBridge] Proxy request failed', baseUrl, path, err);
+    console.debug('[GemBrain] Proxy request failed', baseUrl, path, err);
     return {
       ok: false,
       error: '无法连接本地服务，请确认服务已启动',

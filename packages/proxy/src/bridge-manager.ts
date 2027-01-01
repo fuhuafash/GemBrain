@@ -43,13 +43,13 @@ function parsePositiveIntEnv(name: string, fallback: number): number {
 
 function getFileLimits(override?: Partial<BridgeFileLimits>): BridgeFileLimits {
   return {
-    maxFiles: override?.maxFiles ?? parsePositiveIntEnv('GEMBRIDGE_MAX_FILES', DEFAULT_MAX_FILES),
+    maxFiles: override?.maxFiles ?? parsePositiveIntEnv('GEMBRAIN_MAX_FILES', DEFAULT_MAX_FILES),
     maxFileBytes:
       override?.maxFileBytes ??
-      parsePositiveIntEnv('GEMBRIDGE_MAX_FILE_BYTES', DEFAULT_MAX_FILE_BYTES),
+      parsePositiveIntEnv('GEMBRAIN_MAX_FILE_BYTES', DEFAULT_MAX_FILE_BYTES),
     maxTotalBytes:
       override?.maxTotalBytes ??
-      parsePositiveIntEnv('GEMBRIDGE_MAX_TOTAL_FILE_BYTES', DEFAULT_MAX_TOTAL_FILE_BYTES),
+      parsePositiveIntEnv('GEMBRAIN_MAX_TOTAL_FILE_BYTES', DEFAULT_MAX_TOTAL_FILE_BYTES),
   };
 }
 
@@ -351,7 +351,7 @@ export class BridgeManager extends EventEmitter {
       return Promise.resolve({
         ok: false,
         error:
-          'No active Gemini Web tab connected. Open https://gemini.google.com in Chrome with the GemBridge extension enabled.',
+          'No active Gemini Web tab connected. Open https://gemini.google.com in Chrome with the GemBrain extension enabled.',
         durationMs: 0,
       });
     }

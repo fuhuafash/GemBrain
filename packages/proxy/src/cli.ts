@@ -98,7 +98,7 @@ async function main(): Promise<void> {
   });
 
   console.log('');
-  console.log(`GemBridge Proxy listening on http://${opts.host}:${opts.port}`);
+  console.log(`GemBrain Proxy listening on http://${opts.host}:${opts.port}`);
   console.log(`  MCP Bridge : http://${opts.host}:${opts.port}/mcp`);
   console.log(`  AGY Sync   : ${opts.includeAntigravity ? getAntigravityConfigPath() : 'disabled'}`);
   console.log(`  Auth       : ${opts.token ? 'Bearer token enabled' : 'disabled (local only)'}`);

@@ -136,7 +136,7 @@ export function onSettingsChanged(cb: (settings: ExtensionSettings) => void): ()
       })
       .catch((err) => {
         if (!isContextInvalidatedError(err)) {
-          console.debug('[GemBridge] Failed to read updated settings', err);
+          console.debug('[GemBrain] Failed to read updated settings', err);
         }
       });
   };
