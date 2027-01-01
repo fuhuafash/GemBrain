@@ -4,6 +4,8 @@
 
 ## 1. 自动化验证命令
 
+`.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上使用 Node.js 22 执行 `npm ci`、`npm run build`、`npm run typecheck` 与 `npm test`，并分别用临时目录跑启动脚本冒烟测试。另有独立任务在 `ubuntu-latest` 上按 git blob / `.gitattributes` 校验启动脚本编码、换行与可执行位，避免 `core.autocrlf` 干扰。
+
 每次修改代码后，在仓库根目录执行：
 
 ```powershell
@@ -80,7 +82,9 @@ rm -rf "$tmp"
 
 ## 4. 提交与开源发布检查表
 
-- [ ] `npm run build`、`npm run typecheck`、`npm test` 全部通过（与 `.github/workflows/ci.yml` 一致）。
+- [ ] `npm run build`、`npm run typecheck`、`npm test` 全部通过（与 `.github/workflows/ci.yml` 的 Ubuntu / Windows 任务一致）。
+- [ ] 启动脚本冒烟测试使用临时 `--target` 与 `--no-start`，Windows 侧设置 `GEMBRAIN_NO_PAUSE=1`，且不触碰真实 `~/.gemini/config/`。
+- [ ] CI 脚本格式检查通过：`.cmd` / `.vbs` 为纯 ASCII + CRLF，`.sh` 为 LF 且 git 模式为 `100755`。
 - [ ] 修改 `package.json` 的名称、版本或依赖时，已同步更新 `package-lock.json`（保障 CI `npm ci`）。
 - [ ] `git status --short` 中没有 `node_modules/`、`dist/`、`config.json`、`*.bak` 或根目录 `/AGENTS.md`（本地规则、已写入 `.gitignore`，注意与受跟踪的 `plugin/gemini-web-advisor/rules/AGENTS.md` 区分）。
 - [ ] `plugin/gemini-web-advisor/rules/AGENTS.md` 未被 `.gitignore` 误忽略，且体积远低于 24 KB 上限。

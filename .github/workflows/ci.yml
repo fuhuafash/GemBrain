@@ -29,3 +29,221 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Startup script smoke test
+        run: |
+          set -euo pipefail
+
+          snapshot_real_config() {
+            local real_config="${HOME}/.gemini/config"
+            if [ -e "$real_config" ]; then
+              find "$real_config" -printf '%P\t%y\t%s\t%T@\n' | sort | sha256sum
+            else
+              printf 'missing\n'
+            fi
+          }
+
+          before="$(snapshot_real_config)"
+          tmp="$(mktemp -d)"
+          cleanup() { rm -rf "$tmp"; }
+          trap cleanup EXIT
+
+          ./start-gemini-mcp.sh --target "$tmp" --no-start --yes
+
+          if [ ! -f "$tmp/plugin.json" ]; then
+            echo "startup script did not install the plugin into the temporary --target directory" >&2
+            exit 1
+          fi
+
+          after="$(snapshot_real_config)"
+          if [ "$before" != "$after" ]; then
+            echo "startup script touched real ~/.gemini/config/" >&2
+            exit 1
+          fi
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build all packages
+        run: npm run build
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Startup script smoke test
+        shell: pwsh
+        env:
+          GEMBRAIN_NO_PAUSE: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          function Get-RealConfigSnapshot {
+            $realConfig = Join-Path $env:USERPROFILE ".gemini\config"
+            if (-not (Test-Path -LiteralPath $realConfig)) {
+              return "missing"
+            }
+            $items = Get-ChildItem -LiteralPath $realConfig -Recurse -Force |
+              Sort-Object FullName |
+              ForEach-Object { "{0}`t{1}`t{2}" -f $_.FullName, $_.Length, $_.LastWriteTimeUtc.Ticks }
+            $text = ($items -join "`n")
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              return ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace "-", "")
+            }
+            finally {
+              $sha.Dispose()
+            }
+          }
+
+          $before = Get-RealConfigSnapshot
+          $tmp = Join-Path $env:RUNNER_TEMP "gembrain-cmd-smoke"
+          if (Test-Path -LiteralPath $tmp) {
+            Remove-Item -LiteralPath $tmp -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $tmp | Out-Null
+
+          try {
+            cmd.exe /c "start-gemini-mcp.cmd --target `"$tmp`" --no-start --yes"
+            if ($LASTEXITCODE -ne 0) {
+              throw "start-gemini-mcp.cmd exited with $LASTEXITCODE"
+            }
+
+            $pluginJson = Join-Path $tmp "plugin.json"
+            if (-not (Test-Path -LiteralPath $pluginJson)) {
+              throw "startup script did not install the plugin into the temporary --target directory"
+            }
+
+            $after = Get-RealConfigSnapshot
+            if ($before -ne $after) {
+              throw "startup script touched real ~/.gemini/config/"
+            }
+          }
+          finally {
+            if (Test-Path -LiteralPath $tmp) {
+              Remove-Item -LiteralPath $tmp -Recurse -Force
+            }
+          }
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify startup script encoding, line endings, and mode
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          def fail(message: str) -> None:
+              print(message, file=sys.stderr)
+              raise SystemExit(1)
+
+          def git_output(*args: str) -> str:
+              return subprocess.check_output(["git", *args], text=True)
+
+          attributes = Path(".gitattributes").read_text(encoding="utf-8")
+          required_attrs = (
+              "*.cmd text eol=crlf",
+              "*.vbs text eol=crlf",
+              "*.sh text eol=lf",
+          )
+          for rule in required_attrs:
+              if rule not in attributes.splitlines():
+                  fail(f".gitattributes is missing required rule: {rule}")
+
+          # Re-checkout with attributes applied so working-tree bytes match what
+          # users receive, independent of the runner's core.autocrlf setting.
+          subprocess.check_call(["git", "config", "--local", "core.autocrlf", "false"])
+          subprocess.check_call(
+              [
+                  "git",
+                  "checkout",
+                  "--",
+                  "start-gemini-mcp.cmd",
+                  "start-gemini-mcp-silent.vbs",
+                  "start-gemini-mcp.sh",
+              ]
+          )
+
+          windows_scripts = (
+              "start-gemini-mcp.cmd",
+              "start-gemini-mcp-silent.vbs",
+          )
+          unix_script = "start-gemini-mcp.sh"
+
+          for path in windows_scripts:
+              blob = subprocess.check_output(["git", "cat-file", "blob", f"HEAD:{path}"])
+              if any(byte > 127 for byte in blob):
+                  fail(f"{path} git blob contains non-ASCII bytes")
+
+              data = Path(path).read_bytes()
+              if any(byte > 127 for byte in data):
+                  fail(f"{path} contains non-ASCII bytes")
+              if b"\n" not in data:
+                  fail(f"{path} has no line endings")
+              stripped = data.replace(b"\r\n", b"")
+              if b"\n" in stripped:
+                  fail(f"{path} contains lone LF; expected CRLF only")
+              if b"\r" in stripped:
+                  fail(f"{path} contains lone CR; expected CRLF only")
+              if b"\r\n" not in data:
+                  fail(f"{path} is missing CRLF line endings")
+
+          blob = subprocess.check_output(["git", "cat-file", "blob", f"HEAD:{unix_script}"])
+          if b"\r" in blob:
+              fail(f"{unix_script} git blob contains CR; expected LF only")
+          data = Path(unix_script).read_bytes()
+          if b"\r" in data:
+              fail(f"{unix_script} contains CR; expected LF only")
+
+          mode_line = git_output("ls-files", "-s", "--", unix_script).strip()
+          if not mode_line.startswith("100755 "):
+              fail(f"{unix_script} git mode must be 100755, got: {mode_line or '<missing>'}")
+
+          eol_lines = git_output(
+              "ls-files",
+              "--eol",
+              "--",
+              *windows_scripts,
+              unix_script,
+          ).splitlines()
+          expected_eol = {
+              "start-gemini-mcp.cmd": ("w/crlf", "attr/text eol=crlf"),
+              "start-gemini-mcp-silent.vbs": ("w/crlf", "attr/text eol=crlf"),
+              "start-gemini-mcp.sh": ("w/lf", "attr/text eol=lf"),
+          }
+          seen = set()
+          for line in eol_lines:
+              parts = line.split()
+              path = parts[-1]
+              seen.add(path)
+              worktree, attr = expected_eol[path]
+              if worktree not in parts:
+                  fail(f"{path} working tree line endings are not {worktree}: {line}")
+              if attr.split()[0] not in line or attr.split()[-1] not in line:
+                  fail(f"{path} is missing git attribute {attr}: {line}")
+          missing = set(expected_eol) - seen
+          if missing:
+              fail(f"git ls-files --eol did not report: {', '.join(sorted(missing))}")
+
+          print("Startup script encoding, line endings, and executable mode checks passed.")
+          PY
