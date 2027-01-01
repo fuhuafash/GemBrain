@@ -11,6 +11,7 @@ Thanks for your interest in contributing! This project stays intentionally lean 
 
 - [Architecture](docs/architecture.md): module boundaries, sequence diagrams, HTTP/SSE/`/mcp` contracts, and config sync rules.
 - [Chrome Extension Guide](docs/extension-guide.md): `SiteAdapter`, DOM selectors, SPA history guard, thinking filter, and theme sync.
+- [MCP Clients](docs/mcp-clients.md): Cursor / Claude Code / Windsurf stdio and HTTP `/mcp` setup.
 - [Testing and Release](docs/testing-and-release.md): offline test suites, browser smoke checklist, and release checks.
 
 ## Local Development
