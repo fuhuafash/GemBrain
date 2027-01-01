@@ -1,6 +1,6 @@
 # Chrome 扩展开发指南
 
-本文档面向维护 `packages/extension` 的开发者，说明 `SiteAdapter` 抽象、DOM 选择器维护点以及 Gemini Web SPA 场景下的防 Bug 不变量。
+面向维护 `packages/extension` 的开发者：`SiteAdapter` 抽象、DOM 选择器维护点，以及 Gemini Web SPA 场景下的防 Bug 不变量。
 
 ## 1. 架构与安全约束
 
@@ -57,7 +57,7 @@ export interface SiteAdapter {
 }
 ```
 
-Gemini Web 改版时，只需集中检查以下选择器维护点：
+Gemini Web 改版时，集中检查以下选择器维护点：
 
 - `dom-utils.ts` 中的 `SEND_BUTTON_SELECTORS`：发送按钮（供 `submit()` 与 `mcp-scanner.ts` 共享；找不到或不可用时 `submit()` 会兜底派发 `Enter` 键盘事件）
 - `gemini-adapter.ts` 顶部的 `INPUT_SELECTORS`、`STOP_BUTTON_SELECTORS`、`NEW_CHAT_SELECTORS`：富文本输入框、停止生成按钮与新对话按钮
@@ -77,7 +77,7 @@ Gemini Web 改版时，只需集中检查以下选择器维护点：
 - 模型选项：`[data-test-id^="bard-mode-option-"]`（`role="menuitemradio"`，`aria-checked="true"|"false"`）
 - 思考等级级联子菜单：位于模型下拉菜单底部分割线下方（如 `思考等级 / 低 >`），展开后包含档位名与描述（如 `低 / 快速、高效`、`中 / 深度适中`、`高 / 超级详尽`）
 
-模型与思考等级切换均采用零硬编码设计：`getCurrentModel()` 与 `readVisibleThinkingLevel()` 实时读取当前状态，`listModels()`、`selectModel()`、`selectThinkingLevel()` 在运行时探测下拉菜单及二级子菜单选项。思考等级匹配复用 `@gemini-mcp/shared` 的 `resolveThinkingLevelSelection()`：精确匹配失败时自动向下选择最接近的可用档位并附带 `thinkingWarning`（传 `max` 自动选择已启用的最高档且无降级提示）；目标模型无思考等级选项时保持默认继续提问。
+模型与思考等级切换采用零硬编码：`getCurrentModel()` 与 `readVisibleThinkingLevel()` 实时读取当前状态，`listModels()`、`selectModel()`、`selectThinkingLevel()` 在运行时探测下拉菜单及二级子菜单选项。思考等级匹配复用 `@gemini-mcp/shared` 的 `resolveThinkingLevelSelection()`：精确匹配失败时自动向下选择最接近的可用档位并附带 `thinkingWarning`（传 `max` 自动选择已启用的最高档且无降级提示）；目标模型无思考等级选项时保持默认继续提问。
 
 `getResponses()` 与 `isStreaming()` 已优先匹配上述新属性（并保留旧版 `model-response` / `message-content` 兼容兜底）。
 
@@ -100,7 +100,7 @@ Gemini Web 是单页应用（SPA），切换左侧历史对话不会刷新页面
 
 ### 3.2 桥接回复隔离（防示例 JSON 误执行）
 
-反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。因此 `bridge-worker.ts` 在 `waitForGeminiReply()` 识别到新回复时以及任务结束的 `finally` 块中（释放 `bridgeJobActive` 之前），都会调用 `mcp-scanner.ts` 的 `protectResponse(el)`，**无条件**将其加入 `historicalResponses`、`autoExecutedResponses` 与 `bridgeResponses`；`McpScanner` 对桥接回复跳过折叠与卡片挂载（并兜底还原已被折叠的块），确保示例 `mcp-call` 既不会误执行，也不会因 `display: none` 在 `extractResponseMarkdown()` 提取正文时丢失。
+反重力通过 `gemini_web_ask` 提问时，Gemini 回复里可能包含教学或示例性质的 `mcp-call` 代码块。`bridge-worker.ts` 在 `waitForGeminiReply()` 识别到新回复时，以及任务结束的 `finally` 块中（释放 `bridgeJobActive` 之前），都会调用 `mcp-scanner.ts` 的 `protectResponse(el)`，**无条件**将其加入 `historicalResponses`、`autoExecutedResponses` 与 `bridgeResponses`。`McpScanner` 对桥接回复跳过折叠与卡片挂载（并兜底还原已被折叠的块），示例 `mcp-call` 不会误执行，也不会因 `display: none` 在 `extractResponseMarkdown()` 提取正文时丢失。
 
 ### 3.3 草稿防覆盖与 `newChat` 失败保护
 
