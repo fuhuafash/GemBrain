@@ -20,7 +20,7 @@ let uploadMod;
 let sharedModeToolMod;
 
 before(async () => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-ext-features-test-'));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembrain-ext-features-test-'));
   const modeOut = path.join(tempDir, 'gemini-mode-switcher.mjs');
   const toolsOut = path.join(tempDir, 'gemini-tools-menu.mjs');
   const uploadOut = path.join(tempDir, 'gemini-file-upload.mjs');

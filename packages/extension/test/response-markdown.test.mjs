@@ -14,7 +14,7 @@ let tempDir;
 let mod;
 
 before(async () => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembridge-ext-test-'));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gembrain-ext-test-'));
   const outfile = path.join(tempDir, 'response-markdown.mjs');
   await esbuild.build({
     entryPoints: [entryPath],

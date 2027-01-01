@@ -1,4 +1,4 @@
-# GemBridge Routing Rules
+# GemBrain Routing Rules
 
 Use `gemini-web` (`gemini.google.com`) as an independent cross-model reviewer and second opinion; you remain the executor who reads files, edits code, and verifies locally.
 

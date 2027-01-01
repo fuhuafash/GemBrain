@@ -1,6 +1,6 @@
-# GemBridge 架构说明
+# GemBrain 架构说明
 
-本文档说明 **GemBridge** 的模块边界、双主链路数据流、HTTP/MCP 接口契约与配置同步策略。
+本文档说明 **GemBrain** 的模块边界、双主链路数据流、HTTP/MCP 接口契约与配置同步策略。
 
 ## 1. 模块与依赖边界
 
@@ -97,7 +97,7 @@ sequenceDiagram
 | `POST` | `/api/bridge/models` | 可选 Bearer | 入队 `list_models` 任务，实时读取网页端可用模型、思考等级、对话/任务模式与 `+` 菜单网页工具 |
 | `POST` | `/api/bridge/new-chat` | 可选 Bearer | 入队新建对话任务 |
 
-向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel`、`availableThinkingLevels`、`currentMode`、`availableModes`、`activeWebTool` 与 `availableWebTools`）、`gemini_web_ask`（支持可选 `model`、`thinkingLevel`、`mode`、`webTool` 与 `files` 本地附件路径数组；模型/思考等级/模式/网页工具不可用时均附带 `[GemBridge]` 提示优雅降级）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
+向反重力暴露的 3 个 MCP 工具：`gemini_web_status`（支持 `refreshModels`，返回 `currentModel`、`availableModels`、`currentThinkingLevel`、`availableThinkingLevels`、`currentMode`、`availableModes`、`activeWebTool` 与 `availableWebTools`）、`gemini_web_ask`（支持可选 `model`、`thinkingLevel`、`mode`、`webTool` 与 `files` 本地附件路径数组；模型/思考等级/模式/网页工具不可用时均附带 `[GemBrain]` 提示优雅降级）、`gemini_web_new_chat`（定义位于 `packages/proxy/src/mcp-bridge-server.ts`）。
 
 ## 4. 配置自动同步与防自递归
 
@@ -125,11 +125,11 @@ sequenceDiagram
 | `MCP_NO_ANTIGRAVITY_SYNC` | `cli.ts` | 未开启 | 设为 `1` 时禁用自动导入 `~/.gemini/config/mcp_config.json` |
 | `GEMINI_MCP_PROXY_URL` | `mcp-stdio.ts` | `http://127.0.0.1:3006` | `mcp-stdio.js` 连接或自动拉起的 Proxy 地址 |
 | `GEMINI_MCP_PROXY_TOKEN` | `mcp-stdio.ts` | 无 | `mcp-stdio.js` 访问 Proxy 及自动拉起时透传 `--token` 的 Bearer 令牌 |
-| `GEMBRIDGE_NO_PAUSE` | `start-gemini-mcp.cmd` / `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本交互确认与 Windows 结束暂停（不影响 `cli.ts`） |
-| `GEMBRIDGE_NO_OPEN` | `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本自动在默认浏览器打开 `https://gemini.google.com`（等同 `--no-open`） |
-| `GEMBRIDGE_MAX_FILES` | `bridge-manager.ts` | `10` | 单次 `gemini_web_ask` 允许附加的最大本地文件数 |
-| `GEMBRIDGE_MAX_FILE_BYTES` | `bridge-manager.ts` | `20971520` (20MB) | 单文件大小上限（字节） |
-| `GEMBRIDGE_MAX_TOTAL_FILE_BYTES` | `bridge-manager.ts` | `52428800` (50MB) | 单次提问所有附件总大小上限（字节） |
+| `GEMBRAIN_NO_PAUSE` | `start-gemini-mcp.cmd` / `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本交互确认与 Windows 结束暂停（不影响 `cli.ts`） |
+| `GEMBRAIN_NO_OPEN` | `start-gemini-mcp.mjs` | 未开启 | 设为 `1` 时跳过启动脚本自动在默认浏览器打开 `https://gemini.google.com`（等同 `--no-open`） |
+| `GEMBRAIN_MAX_FILES` | `bridge-manager.ts` | `10` | 单次 `gemini_web_ask` 允许附加的最大本地文件数 |
+| `GEMBRAIN_MAX_FILE_BYTES` | `bridge-manager.ts` | `20971520` (20MB) | 单文件大小上限（字节） |
+| `GEMBRAIN_MAX_TOTAL_FILE_BYTES` | `bridge-manager.ts` | `52428800` (50MB) | 单次提问所有附件总大小上限（字节） |
 
 > 开启 Bearer 鉴权（`MCP_PROXY_TOKEN` 或 `--token`）后，除 `GET /health` 外全部 `/api/*` 与 `/mcp` 都会校验令牌：Chrome 扩展需在控制中心「访问令牌」中填入同一令牌，`mcp-stdio.js` 需配置 `GEMINI_MCP_PROXY_TOKEN`，直连 `/mcp` 的客户端需附带 `Authorization: Bearer <token>`。
 

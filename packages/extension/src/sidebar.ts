@@ -75,7 +75,7 @@ export class Sidebar {
     this.pillDot.className = 'dot';
     this.pillText = document.createElement('span');
     this.pillText.className = 'pill-text';
-    this.pillText.textContent = 'GemBridge';
+    this.pillText.textContent = 'GemBrain';
     this.pill.append(this.pillDot, this.pillText);
     this.pill.addEventListener('click', () => this.setOpen(!this.isOpen));
 
@@ -89,7 +89,7 @@ export class Sidebar {
     const brand = document.createElement('div');
     brand.className = 'brand';
     const title = document.createElement('span');
-    title.textContent = 'GemBridge';
+    title.textContent = 'GemBrain';
     this.statusChip = document.createElement('span');
     this.statusChip.className = 'status-chip';
     this.statusChip.textContent = '未连接';
@@ -550,7 +550,7 @@ export class Sidebar {
     this.pill.className = 'pill';
     if (!online) {
       this.pillDot.className = 'dot';
-      this.setPillLabel('GemBridge 未连接');
+      this.setPillLabel('GemBrain 未连接');
       this.bridgeMain.textContent = '服务未启动';
       this.bridgeSub.textContent = '在反重力发起调用后将自动启动';
       return;
@@ -558,7 +558,7 @@ export class Sidebar {
 
     const modeLabel = this.getModeLabel();
     this.pillDot.className = 'dot ok';
-    this.setPillLabel(`GemBridge ${modeLabel}`);
+    this.setPillLabel(`GemBrain ${modeLabel}`);
 
     this.bridgeMain.textContent = '已就绪';
     if (bridge?.lastJobSummary) {

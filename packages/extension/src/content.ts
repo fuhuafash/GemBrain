@@ -325,6 +325,6 @@ async function init(): Promise<void> {
 
 void init().catch((err) => {
   if (!isContextInvalidatedError(err)) {
-    console.error('[GemBridge] Failed to initialize content script:', err);
+    console.error('[GemBrain] Failed to initialize content script:', err);
   }
 });
