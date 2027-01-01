@@ -57,6 +57,111 @@ start-gemini-mcp.cmd
 
 右下角出现绿点毛玻璃 **GemBrain** 胶囊即表示就绪。
 
+## 🔌 Cursor / Claude Code / Windsurf 接入
+
+标准 MCP 客户端可通过 `gemini-web` 调用 Gemini 网页版。推荐使用 **stdio**：客户端启动 `packages/proxy/dist/mcp-stdio.js`，本地 Proxy 未运行时会自动拉起。也可在 Proxy 已启动后直连 HTTP `/mcp`。
+
+### 前置条件
+
+接入前请先完成：
+
+1. 在仓库根目录执行 `npm install && npm run build`
+2. 在 `chrome://extensions/` 加载已解压扩展 `packages/extension/dist`
+3. 打开并保持已登录的 [https://gemini.google.com](https://gemini.google.com) 标签页
+
+将下方示例中的路径替换为本机仓库绝对路径。默认 Proxy 监听 `127.0.0.1:3006`，MCP 地址为 `http://127.0.0.1:3006/mcp`。
+
+### 推荐：stdio（`mcp-stdio.js` 自动启动本地 Proxy）
+
+`mcp-stdio.js` 默认连接 `http://127.0.0.1:3006`（可用 `GEMINI_MCP_PROXY_URL` 覆盖）。若已用 `MCP_PROXY_TOKEN` 或 `--token` 开启 Bearer 鉴权，请在客户端环境变量中设置相同的 `GEMINI_MCP_PROXY_TOKEN`。
+
+#### Cursor
+
+写入项目级 `.cursor/mcp.json` 或全局 `~/.cursor/mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "gemini-web": {
+      "command": "node",
+      "args": ["/absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js"],
+      "env": {
+        "GEMINI_MCP_PROXY_URL": "http://127.0.0.1:3006"
+      }
+    }
+  }
+}
+```
+
+#### Claude Code
+
+```bash
+claude mcp add --transport stdio --env GEMINI_MCP_PROXY_URL=http://127.0.0.1:3006 gemini-web -- node /absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js
+```
+
+或在项目根目录写入 `.mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "gemini-web": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js"],
+      "env": {
+        "GEMINI_MCP_PROXY_URL": "http://127.0.0.1:3006"
+      }
+    }
+  }
+}
+```
+
+#### Windsurf
+
+写入 `~/.codeium/windsurf/mcp_config.json`：
+
+```json
+{
+  "mcpServers": {
+    "gemini-web": {
+      "command": "node",
+      "args": ["/absolute/path/to/GemBrain/packages/proxy/dist/mcp-stdio.js"],
+      "env": {
+        "GEMINI_MCP_PROXY_URL": "http://127.0.0.1:3006"
+      }
+    }
+  }
+}
+```
+
+保存后在 Cascade 的 MCP 面板点击刷新。
+
+### 备选：直连 HTTP `/mcp`
+
+此方式需要 Proxy **已经在运行**。可在仓库根目录执行 `npm run start:proxy`（默认 `http://127.0.0.1:3006`）。`/mcp` 为无状态 Streamable HTTP 端点，仅接受 `POST`。
+
+```json
+{
+  "mcpServers": {
+    "gemini-web": {
+      "url": "http://127.0.0.1:3006/mcp"
+    }
+  }
+}
+```
+
+Claude Code 的 `.mcp.json` 需同时写明 `"type": "http"`，也可用命令添加：
+
+```bash
+claude mcp add --transport http gemini-web http://127.0.0.1:3006/mcp
+```
+
+Windsurf 可使用 `url` 或 `serverUrl`，地址同样为 `http://127.0.0.1:3006/mcp`。
+
+若已开启 Bearer 鉴权，请附加请求头 `Authorization: Bearer <token>`。Claude Code 可用 `--header "Authorization: Bearer <token>"`。
+
+接入成功后，客户端可调用 `gemini_web_status`、`gemini_web_ask` 与 `gemini_web_new_chat`。
+
 ## 🧠 外置大脑工具与触发策略
 
 | 工具 | 参数 | 说明 |
